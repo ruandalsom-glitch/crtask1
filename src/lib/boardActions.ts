@@ -213,3 +213,262 @@ export async function renameBoard({
 
   return updatedBoard;
 }
+
+export async function deleteBoard({
+  boardId,
+  queryClient
+}: {
+  boardId: string;
+  queryClient: QueryClient;
+}): Promise<void> {
+  const { data: { session } } = await supabase.auth.getSession();
+  if (!session?.access_token) {
+    throw new Error('Sessão expirada. Faça login novamente para remover o quadro.');
+  }
+
+  const response = await fetch('/api/boards/delete', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${session.access_token}`
+    },
+    body: JSON.stringify({ boardId })
+  });
+
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error(result?.error || 'Não foi possível remover o quadro.');
+  }
+
+  queryClient.setQueriesData({ queryKey: ['sidebar_boards'] }, (old: any) => {
+    if (!Array.isArray(old)) return old;
+    return old.filter((b: any) => b.id !== boardId);
+  });
+
+  await Promise.all([
+    queryClient.invalidateQueries({ queryKey: ['sidebar_boards'] }),
+    queryClient.invalidateQueries({ queryKey: ['workspace_overview_boards'] }),
+    queryClient.invalidateQueries({ queryKey: ['workspace_overview_tasks'] }),
+    queryClient.invalidateQueries({ queryKey: ['admin_boards_management'] }),
+    queryClient.invalidateQueries({ queryKey: ['admin_all_tasks'] }),
+    queryClient.invalidateQueries({ queryKey: ['my_work_clean'] })
+  ]);
+}
+
+export async function duplicateBoard({
+  boardId,
+  boardName,
+  workspaceId,
+  includeTasks = true,
+  queryClient
+}: {
+  boardId: string;
+  boardName: string;
+  workspaceId?: string | null;
+  includeTasks?: boolean;
+  queryClient: QueryClient;
+}): Promise<{ id: string; name: string; workspace_id?: string | null }> {
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) {
+    throw new Error('Sessão expirada. Faça login novamente.');
+  }
+
+  let resolvedWorkspaceId = workspaceId || null;
+  if (!resolvedWorkspaceId) {
+    const { data: sourceBoard } = await supabase
+      .from('boards')
+      .select('workspace_id')
+      .eq('id', boardId)
+      .maybeSingle();
+    resolvedWorkspaceId = sourceBoard?.workspace_id || null;
+  }
+
+  if (!resolvedWorkspaceId) {
+    throw new Error('Não foi possível identificar o setor deste quadro.');
+  }
+
+  const copyName = `${boardName.trim()} (Cópia)`;
+  let insertResult = await supabase
+    .from('boards')
+    .insert([{ name: copyName, workspace_id: resolvedWorkspaceId, created_by: user.id }])
+    .select('id, name, workspace_id, created_by')
+    .single();
+
+  if (insertResult.error && insertResult.error.message?.includes('created_by')) {
+    insertResult = await supabase
+      .from('boards')
+      .insert([{ name: copyName, workspace_id: resolvedWorkspaceId }])
+      .select('id, name, workspace_id')
+      .single();
+  }
+
+  if (insertResult.error || !insertResult.data) {
+    throw new Error(insertResult.error?.message || 'Não foi possível duplicar o quadro.');
+  }
+
+  const newBoard = insertResult.data;
+
+  if (includeTasks) {
+    const { data: sourceTasks } = await supabase
+      .from('tasks')
+      .select('*')
+      .eq('board_id', boardId)
+      .order('position', { ascending: true })
+      .order('created_at', { ascending: true });
+
+    if (sourceTasks && sourceTasks.length > 0) {
+      const clonedTasks = sourceTasks.map((t: any) => {
+        const { id, created_at, updated_at, ...rest } = t;
+        return {
+          ...rest,
+          board_id: newBoard.id
+        };
+      });
+      await supabase.from('tasks').insert(clonedTasks);
+    }
+  }
+
+  await Promise.all([
+    queryClient.invalidateQueries({ queryKey: ['sidebar_boards'] }),
+    queryClient.invalidateQueries({ queryKey: ['workspace_overview_boards'] }),
+    queryClient.invalidateQueries({ queryKey: ['workspace_overview_tasks'] }),
+    queryClient.invalidateQueries({ queryKey: ['admin_boards_management'] })
+  ]);
+
+  return newBoard;
+}
+
+export async function clearCompletedBoardTasks({
+  boardId,
+  queryClient
+}: {
+  boardId: string;
+  queryClient: QueryClient;
+}): Promise<number> {
+  const { data: localTasks, error: fetchError } = await supabase
+    .from('tasks')
+    .select('id, status')
+    .eq('board_id', boardId);
+
+  if (fetchError) throw fetchError;
+
+  const completedIds = (localTasks || [])
+    .filter((t: any) => {
+      const norm = normalizeStr(t.status);
+      return norm === 'feito' || norm === 'concluido' || norm === 'concluida' || norm === 'done';
+    })
+    .map((t: any) => t.id);
+
+  if (completedIds.length === 0) {
+    return 0;
+  }
+
+  const { error: deleteError } = await supabase
+    .from('tasks')
+    .delete()
+    .in('id', completedIds);
+
+  if (deleteError) throw deleteError;
+
+  await Promise.all([
+    queryClient.invalidateQueries({ queryKey: ['tasks', boardId] }),
+    queryClient.invalidateQueries({ queryKey: ['workspace_overview_tasks'] }),
+    queryClient.invalidateQueries({ queryKey: ['my_work_clean'] })
+  ]);
+
+  return completedIds.length;
+}
+
+export async function exportBoardTasksCsv({
+  boardId,
+  boardName
+}: {
+  boardId: string;
+  boardName: string;
+}): Promise<number> {
+  const { data: tasks, error } = await supabase
+    .from('tasks')
+    .select('title, group_name, status, priority, assignee_email, due_date, task_type, effort, created_at')
+    .eq('board_id', boardId)
+    .order('position', { ascending: true })
+    .order('created_at', { ascending: true });
+
+  if (error) throw error;
+  const rows = tasks || [];
+
+  const escapeCsv = (val: any) => {
+    const str = String(val ?? '').replace(/\r?\n/g, ' ');
+    return `"${str.replace(/"/g, '""')}"`;
+  };
+
+  const headers = ['Título', 'Grupo', 'Status', 'Prioridade', 'Responsável', 'Prazo', 'Tipo', 'Esforço', 'Criado em'];
+  const csvLines = [
+    headers.map(escapeCsv).join(';'),
+    ...rows.map((t: any) =>
+      [
+        t.title,
+        t.group_name,
+        t.status,
+        t.priority,
+        t.assignee_email,
+        t.due_date ? String(t.due_date).slice(0, 10) : '',
+        t.task_type,
+        t.effort,
+        t.created_at ? new Date(t.created_at).toLocaleDateString('pt-BR') : ''
+      ]
+        .map(escapeCsv)
+        .join(';')
+    )
+  ];
+
+  const blob = new Blob(['\uFEFF' + csvLines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  const safeName = (boardName || 'quadro')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-zA-Z0-9_-]+/g, '_')
+    .toLowerCase();
+  link.href = url;
+  link.download = `${safeName}_tarefas.csv`;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
+
+  return rows.length;
+}
+
+const PINNED_BOARDS_EVENT = 'crtask_pinned_boards_change';
+
+export function getPinnedBoardIds(userId?: string | null): string[] {
+  if (typeof window === 'undefined' || !userId) return [];
+  try {
+    const raw = localStorage.getItem(`crtask_pinned_boards_${userId}`);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+export function togglePinnedBoard(userId: string, boardId: string): boolean {
+  if (typeof window === 'undefined' || !userId) return false;
+  const current = getPinnedBoardIds(userId);
+  const exists = current.includes(boardId);
+  const next = exists ? current.filter(id => id !== boardId) : [boardId, ...current];
+  localStorage.setItem(`crtask_pinned_boards_${userId}`, JSON.stringify(next));
+  window.dispatchEvent(new Event(PINNED_BOARDS_EVENT));
+  return !exists;
+}
+
+export function subscribePinnedBoards(callback: () => void): () => void {
+  if (typeof window === 'undefined') return () => {};
+  window.addEventListener(PINNED_BOARDS_EVENT, callback);
+  window.addEventListener('storage', callback);
+  return () => {
+    window.removeEventListener(PINNED_BOARDS_EVENT, callback);
+    window.removeEventListener('storage', callback);
+  };
+}

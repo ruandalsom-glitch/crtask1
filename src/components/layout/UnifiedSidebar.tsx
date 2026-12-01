@@ -29,16 +29,17 @@ import {
   Mail,
   MailWarning,
   BarChart3,
-  Pencil,
+  Star,
   X,
   Sparkles
 } from 'lucide-react';
 import Link from 'next/link';
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { useRouter, usePathname } from 'next/navigation';
 import { canUserAccessBoard, isBoardOwnedByUser } from '@/lib/privacy';
-import { renameBoard } from '@/lib/boardActions';
+import { renameBoard, getPinnedBoardIds, subscribePinnedBoards } from '@/lib/boardActions';
+import { BoardActionsMenu } from '@/components/board/BoardActionsMenu';
 import { useDesktopAppStatus } from '@/lib/useIsDesktopApp';
 import { NotificationBell } from './NotificationBell';
 
@@ -188,9 +189,28 @@ export function UnifiedSidebar({ isCollapsed, onToggleCollapse }: UnifiedSidebar
     staleTime: 5 * 60 * 1000
   });
 
+  // Quadros fixados/favoritados no topo (salvos por usuário)
+  const [pinnedBoardIds, setPinnedBoardIds] = useState<string[]>([]);
+
+  useEffect(() => {
+    const syncPinned = () => setPinnedBoardIds(getPinnedBoardIds(userProfile?.id));
+    syncPinned();
+    return subscribePinnedBoards(syncPinned);
+  }, [userProfile?.id]);
+
+  const sortedBoards = useMemo(() => {
+    if (!boards || boards.length === 0) return [];
+    if (pinnedBoardIds.length === 0) return boards;
+    const pinnedSet = new Set(pinnedBoardIds);
+    return [
+      ...boards.filter((b: any) => pinnedSet.has(b.id)),
+      ...boards.filter((b: any) => !pinnedSet.has(b.id))
+    ];
+  }, [boards, pinnedBoardIds]);
+
   // Identifica o board atual selecionado ou o primeiro do setor
   const pathBoardIdMatch = pathname.match(/^\/boards\/([^/?]+)/);
-  const currentBoardId = pathBoardIdMatch ? pathBoardIdMatch[1] : (boards[0]?.id || '');
+  const currentBoardId = pathBoardIdMatch ? pathBoardIdMatch[1] : (sortedBoards[0]?.id || '');
 
   // Sincronização do tema Claro / Escuro
   useEffect(() => {
@@ -350,13 +370,6 @@ export function UnifiedSidebar({ isCollapsed, onToggleCollapse }: UnifiedSidebar
         alert('Erro ao criar quadro: ' + insertResult.error.message);
       }
     }
-  };
-
-  const startRenamingBoard = (e: React.MouseEvent, board: any) => {
-    e.preventDefault();
-    e.stopPropagation();
-    setEditingBoardId(board.id);
-    setEditingBoardName(board.name || '');
   };
 
   const cancelRenamingBoard = () => {
@@ -765,9 +778,10 @@ export function UnifiedSidebar({ isCollapsed, onToggleCollapse }: UnifiedSidebar
             </div>
 
             <div className="space-y-0.5">
-              {boards.map((b: any) => {
+              {sortedBoards.map((b: any) => {
                 const isActive = pathname === `/boards/${b.id}`;
-                const canRename =
+                const isPinned = pinnedBoardIds.includes(b.id);
+                const canEditBoard =
                   userRole === 'admin' ||
                   userRole === 'leader' ||
                   isBoardOwnedByUser(
@@ -775,6 +789,7 @@ export function UnifiedSidebar({ isCollapsed, onToggleCollapse }: UnifiedSidebar
                     { id: userProfile?.id, email: userProfile?.email || '' }
                   );
                 const isEditingThis = editingBoardId === b.id;
+                const fallbackBoard = sortedBoards.find((other: any) => other.id !== b.id);
 
                 if (isEditingThis) {
                   return (
@@ -830,27 +845,33 @@ export function UnifiedSidebar({ isCollapsed, onToggleCollapse }: UnifiedSidebar
                   <div key={b.id} className="group relative flex items-center">
                     <Link
                       href={`/boards/${b.id}`}
-                      className={`w-full flex items-center gap-2.5 px-3 py-1.5 rounded-lg text-xs transition-all ${
-                        canRename ? 'pr-8' : ''
-                      } ${
+                      className={`w-full flex items-center gap-2.5 px-3 py-1.5 pr-8 rounded-lg text-xs transition-all ${
                         isActive
                           ? 'bg-blue-50 dark:bg-white/[0.08] text-blue-700 dark:text-white font-bold'
                           : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/[0.03]'
                       }`}
                     >
-                      <LayoutGrid className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                      {isPinned ? (
+                        <Star className="w-3.5 h-3.5 text-amber-500 fill-amber-400 shrink-0" />
+                      ) : (
+                        <LayoutGrid className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                      )}
                       <span className="truncate">{b.name}</span>
                     </Link>
-                    {canRename && (
-                      <button
-                        type="button"
-                        onClick={(e) => startRenamingBoard(e, b)}
-                        className="absolute right-1.5 p-1 rounded-md opacity-0 group-hover:opacity-100 focus:opacity-100 text-slate-400 hover:text-blue-600 dark:hover:text-indigo-400 hover:bg-slate-200/70 dark:hover:bg-white/[0.08] transition-all cursor-pointer"
-                        title="Renomear quadro"
-                      >
-                        <Pencil className="w-3 h-3" />
-                      </button>
-                    )}
+                    <BoardActionsMenu
+                      board={{ id: b.id, name: b.name, workspace_id: b.workspace_id || activeWorkspaceId }}
+                      canEdit={canEditBoard}
+                      userId={userProfile?.id}
+                      isPinned={isPinned}
+                      isCurrentBoard={isActive}
+                      fallbackRedirectBoardId={fallbackBoard?.id || null}
+                      onStartRename={() => {
+                        setEditingBoardId(b.id);
+                        setEditingBoardName(b.name || '');
+                      }}
+                      variant="sidebar"
+                      className="absolute right-1.5"
+                    />
                   </div>
                 );
               })}

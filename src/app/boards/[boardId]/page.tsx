@@ -18,10 +18,11 @@ import {
   Search,
   Lock,
   LayoutGrid,
-  Pencil,
   Check,
   X
 } from 'lucide-react';
+import { BoardActionsMenu } from '@/components/board/BoardActionsMenu';
+import { getPinnedBoardIds, subscribePinnedBoards } from '@/lib/boardActions';
 
 const TabLoadingSkeleton = () => (
   <div className="flex h-full w-full items-center justify-center bg-slate-50 dark:bg-[#0b0e17] p-8">
@@ -207,7 +208,7 @@ export default function BoardPage({ params }: { params: Promise<{ boardId: strin
         );
         const canEdit = userRole === 'admin' || userRole === 'leader' || isOwnBoard;
 
-        return { allowed: true, canEdit, board, workspace, userRole, visibleTabs, creatorProfile, redirectBoardId: null };
+        return { allowed: true, canEdit, board, workspace, userRole, visibleTabs, creatorProfile, currentUserId: user.id, redirectBoardId: null };
       }
 
       const { data: sectorBoards } = await supabase
@@ -254,8 +255,16 @@ export default function BoardPage({ params }: { params: Promise<{ boardId: strin
 
   const boardName = accessCheck?.board?.name || 'Quadro';
   const creatorProfile = accessCheck?.creatorProfile;
+  const currentUserId = accessCheck?.currentUserId || null;
   const isReadOnly = accessCheck?.canEdit === false;
   const visibleTabs: string[] = accessCheck?.visibleTabs || ['tabela', 'kanban', 'calendario', 'rotina', 'escala', 'turnos'];
+
+  const [pinnedBoardIds, setPinnedBoardIds] = useState<string[]>([]);
+  useEffect(() => {
+    const syncPinned = () => setPinnedBoardIds(getPinnedBoardIds(currentUserId));
+    syncPinned();
+    return subscribePinnedBoards(syncPinned);
+  }, [currentUserId]);
 
   const handleStartRename = () => {
     if (isReadOnly) return;
@@ -408,20 +417,23 @@ export default function BoardPage({ params }: { params: Promise<{ boardId: strin
                       className={`text-2xl md:text-3xl font-extrabold text-slate-900 dark:text-white tracking-tight truncate ${
                         !isReadOnly ? 'cursor-text' : ''
                       }`}
-                      title={!isReadOnly ? 'Clique duas vezes ou no lápis para renomear' : undefined}
+                      title={!isReadOnly ? 'Clique duas vezes para renomear ou use o menu de opções' : undefined}
                     >
                       {boardName}
                     </h1>
-                    {!isReadOnly && (
-                      <button
-                        type="button"
-                        onClick={handleStartRename}
-                        className="p-1.5 rounded-lg text-slate-400 hover:text-blue-600 dark:hover:text-indigo-400 hover:bg-slate-100 dark:hover:bg-white/[0.06] transition-all cursor-pointer shrink-0"
-                        title="Renomear quadro"
-                      >
-                        <Pencil className="w-4 h-4" />
-                      </button>
-                    )}
+                    <BoardActionsMenu
+                      board={{
+                        id: boardId,
+                        name: boardName,
+                        workspace_id: accessCheck?.board?.workspace_id
+                      }}
+                      canEdit={!isReadOnly}
+                      userId={currentUserId}
+                      isPinned={pinnedBoardIds.includes(boardId)}
+                      isCurrentBoard={true}
+                      onStartRename={!isReadOnly ? handleStartRename : undefined}
+                      variant="header"
+                    />
                   </div>
                 )}
 
