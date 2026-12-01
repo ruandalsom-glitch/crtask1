@@ -25,6 +25,46 @@ export function hasAssigneeEmail(
   );
 }
 
+export function isPersonalBoardOfUser(
+  boardName?: string | null,
+  userEmail?: string | null
+): boolean {
+  if (!boardName || !userEmail) return false;
+
+  // A conta de administração pura não deve herdar quadros operacionais por nome
+  if (userEmail === 'ruan.dalsom@crexpresstransportessp.com.br') {
+    return false;
+  }
+
+  const normBoardName = normalizeStr(boardName);
+  if (!normBoardName) return false;
+
+  const localPart = normalizeStr(userEmail.split('@')[0]);
+  if (!localPart) return false;
+
+  const nameParts = localPart.split(/[._-]+/).filter(Boolean);
+  const firstName = nameParts[0] || '';
+  const fullLocalName = nameParts.join(' ');
+
+  // Mapeamento para variações/apelidos conhecidos (ex: Estefany <-> Teffy / Tefy)
+  const isTeffyMatch =
+    (localPart.includes('estefany') || localPart.includes('teffy')) &&
+    (normBoardName.includes('estefany') || normBoardName.includes('teffy') || normBoardName.includes('tefy'));
+
+  if (isTeffyMatch) return true;
+
+  if (
+    normBoardName === firstName ||
+    normBoardName === fullLocalName ||
+    normBoardName === localPart
+  ) {
+    return true;
+  }
+
+  const boardWords = normBoardName.split(/[^a-z0-9]+/).filter(Boolean);
+  return firstName.length >= 3 && boardWords.includes(firstName);
+}
+
 export function isBoardOwnedByUser(
   board?: { name?: string | null; created_by?: string | null } | null,
   user?: { id?: string | null; email?: string | null } | null

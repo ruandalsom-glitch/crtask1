@@ -1,6 +1,6 @@
 import { QueryClient } from '@tanstack/react-query';
 import { supabase, getFastUser } from './supabaseClient';
-import { isBoardOwnedByUser, hasAssigneeEmail, normalizeStr } from './privacy';
+import { isPersonalBoardOfUser, hasAssigneeEmail, normalizeStr } from './privacy';
 
 /**
  * Busca todas as tarefas pertencentes ao quadro atual + tarefas criadas em outros quadros
@@ -65,12 +65,13 @@ export async function fetchBoardTasksWithShared(
     return localTasks;
   }
 
-  // 2. Identifica o(s) e-mail(s) do colaborador dono deste quadro
+  // 2. Identifica o(s) e-mail(s) do colaborador dono deste quadro (apenas quadros pessoais pelo nome,
+  // evitando puxar tarefas atribuídas ao criador em quadros novos/temáticos)
   const ownerEmailSet = new Set<string>();
 
   for (const profile of profiles || []) {
     if (!profile?.email) continue;
-    if (isBoardOwnedByUser(boardMeta, profile)) {
+    if (isPersonalBoardOfUser(boardMeta.name, profile.email)) {
       const effectiveEmail =
         profile.email === 'ruan.dalsom@crexpresstransportessp.com.br'
           ? 'ruan.dalsom@masterdeliveryexpress.com.br'
@@ -79,7 +80,7 @@ export async function fetchBoardTasksWithShared(
     }
   }
 
-  if (currentUser?.email && isBoardOwnedByUser(boardMeta, currentUser)) {
+  if (currentUser?.email && isPersonalBoardOfUser(boardMeta.name, currentUser.email)) {
     const effectiveEmail =
       currentUser.email === 'ruan.dalsom@crexpresstransportessp.com.br'
         ? 'ruan.dalsom@masterdeliveryexpress.com.br'
