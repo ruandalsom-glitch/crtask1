@@ -46,12 +46,17 @@ export function isPersonalBoardOfUser(
   const firstName = nameParts[0] || '';
   const fullLocalName = nameParts.join(' ');
 
-  // Mapeamento para variações/apelidos conhecidos (ex: Estefany <-> Teffy / Tefy)
+  // Mapeamento para variações/apelidos conhecidos (ex: Estefany <-> Teffy / Tefy, Fabiano <-> Fabi)
   const isTeffyMatch =
     (localPart.includes('estefany') || localPart.includes('teffy')) &&
     (normBoardName.includes('estefany') || normBoardName.includes('teffy') || normBoardName.includes('tefy'));
 
   if (isTeffyMatch) return true;
+
+  const isFabianoMatch =
+    localPart.includes('fabiano') && normBoardName === 'fabi';
+
+  if (isFabianoMatch) return true;
 
   if (
     normBoardName === firstName ||
@@ -76,35 +81,9 @@ export function isBoardOwnedByUser(
     return true;
   }
 
-  // 2. Verificação baseada em e-mail / nome / apelidos
+  // 2. Verificação estrita baseada em nome/apelido do colaborador (evita colisão de prefixos como Fabi vs Fabíola)
   if (user.email) {
-    const userEmail = user.email;
-
-    // A conta de administração pura (ruan.dalsom@crexpresstransportessp.com.br)
-    // não deve herdar o quadro operacional "Ruan" por nome, pois ele pertence ao email operacional de líder (ruan.dalsom@masterdeliveryexpress.com.br)
-    if (userEmail === 'ruan.dalsom@crexpresstransportessp.com.br') {
-      return false;
-    }
-
-    const normUserFirstName = normalizeStr(userEmail.split('@')[0]?.split('.')[0]);
-    const normUserEmail = normalizeStr(userEmail);
-    const normBoardName = normalizeStr(board.name);
-
-    if (!normBoardName) return false;
-
-    // Mapeamento para variações/apelidos conhecidos (ex: Estefany <-> Teffy / Tefy)
-    const isTeffyMatch = 
-      (normUserEmail.includes('estefany') || normUserEmail.includes('teffy')) &&
-      (normBoardName.includes('estefany') || normBoardName.includes('teffy') || normBoardName.includes('tefy'));
-
-    if (isTeffyMatch) return true;
-
-    return (
-      normBoardName === normUserFirstName ||
-      normBoardName.includes(normUserFirstName) ||
-      normUserFirstName.includes(normBoardName) ||
-      normUserEmail.includes(normBoardName)
-    );
+    return isPersonalBoardOfUser(board.name, user.email);
   }
 
   return false;
