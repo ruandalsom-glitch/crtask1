@@ -66,6 +66,15 @@ export function isPersonalBoardOfUser(
     return true;
   }
 
+  // Suporta e-mails com inicial do nome do meio colada ao primeiro nome (ex: ricardoc.angelo -> Ricardo)
+  if (
+    normBoardName.length >= 5 &&
+    firstName.length === normBoardName.length + 1 &&
+    firstName.startsWith(normBoardName)
+  ) {
+    return true;
+  }
+
   const boardWords = normBoardName.split(/[^a-z0-9]+/).filter(Boolean);
   return firstName.length >= 3 && boardWords.includes(firstName);
 }
