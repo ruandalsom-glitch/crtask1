@@ -8,6 +8,7 @@ import { ShieldAlert, ShieldCheck, BarChart3, Users, Building2, UserPlus, Trash2
 import Link from 'next/link';
 import { SlaManagementModal } from '@/components/board/SlaManagementModal';
 import { SectorOverviewDashboard } from '@/components/board/SectorOverviewDashboard';
+import { BoardVisibilityModal, getBoardVisibilityBadgeMeta, type BoardVisibilityTarget } from '@/components/board/BoardVisibilityModal';
 
 const AVAILABLE_MENU_TABS = [
   {
@@ -53,6 +54,7 @@ export default function AdminPage() {
   const [adminTab, setAdminTab] = useState<'visao_geral' | 'configuracoes'>('visao_geral');
   const [editingAdminBoardId, setEditingAdminBoardId] = useState<string | null>(null);
   const [editingAdminBoardName, setEditingAdminBoardName] = useState('');
+  const [visibilityModalBoard, setVisibilityModalBoard] = useState<BoardVisibilityTarget | null>(null);
 
   const [userRole, setUserRole] = useState<'admin' | 'leader' | 'user' | null>(null);
   const [leaderWorkspaceIds, setLeaderWorkspaceIds] = useState<string[]>([]);
@@ -193,7 +195,7 @@ export default function AdminPage() {
       if (!selectedWorkspace) return [];
       const { data, error } = await supabase
         .from('boards')
-        .select('id, name, created_at, created_by, workspace_id')
+        .select('*')
         .eq('workspace_id', selectedWorkspace)
         .order('created_at', { ascending: false });
       if (error) throw error;
@@ -818,11 +820,11 @@ export default function AdminPage() {
                   <span>Gerenciamento de Quadros: "{selectedWorkspaceName}"</span>
                 </h2>
                 <span className="text-xs px-3 py-1 rounded-full font-bold bg-blue-50 dark:bg-blue-950/70 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 self-start sm:self-auto">
-                  {isAdmin ? 'Administração Completa' : 'Renomear Quadros do Setor'}
+                  {isAdmin ? 'Administração Completa' : 'Gestão de Quadros do Setor'}
                 </span>
               </div>
               <p className="text-xs text-slate-500 dark:text-slate-400 mb-5">
-                Renomeie quadros existentes deste setor com facilidade{isAdmin ? ' ou exclua quadros obsoletos/de teste com segurança (a exclusão remove todas as tarefas do quadro)' : '.'}
+                Configure a visibilidade de cada quadro (para todos ou colaboradores específicos), renomeie quadros existentes{isAdmin ? ' ou exclua quadros obsoletos/de teste com segurança' : '.'}
               </p>
 
               <div className="border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden divide-y divide-slate-100 dark:divide-slate-800">
@@ -892,9 +894,27 @@ export default function AdminPage() {
                               </form>
                             ) : (
                               <>
-                                <span className="text-sm font-bold text-slate-800 dark:text-white truncate block">
-                                  {b.name}
-                                </span>
+                                <div className="flex items-center gap-2 flex-wrap">
+                                  <span className="text-sm font-bold text-slate-800 dark:text-white truncate">
+                                    {b.name}
+                                  </span>
+                                  {(() => {
+                                    const vis = getBoardVisibilityBadgeMeta(b);
+                                    const pillClass =
+                                      vis.tone === 'emerald'
+                                        ? 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-500/30'
+                                        : vis.tone === 'blue'
+                                        ? 'bg-blue-50 dark:bg-indigo-500/15 text-blue-700 dark:text-indigo-300 border-blue-200 dark:border-indigo-500/30'
+                                        : vis.tone === 'amber'
+                                        ? 'bg-amber-50 dark:bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-500/30'
+                                        : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700';
+                                    return (
+                                      <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border ${pillClass}`}>
+                                        {vis.shortLabel}
+                                      </span>
+                                    );
+                                  })()}
+                                </div>
                                 <span className="text-xs text-slate-400 dark:text-slate-400 truncate block">
                                   Criado por: {creator?.email || 'Sistema'}
                                 </span>
@@ -904,7 +924,17 @@ export default function AdminPage() {
                         </div>
 
                         {!isEditingThis && (
-                          <div className="flex items-center gap-2 shrink-0 self-end sm:self-auto">
+                          <div className="flex items-center gap-2 shrink-0 self-end sm:self-auto flex-wrap">
+                            <button
+                              type="button"
+                              onClick={() => setVisibilityModalBoard(b)}
+                              className="px-3 py-1.5 rounded-lg bg-indigo-50 dark:bg-indigo-950/50 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 shrink-0"
+                              title="Escolher quem pode ver este quadro"
+                            >
+                              <Eye className="w-3.5 h-3.5" />
+                              <span>Visibilidade</span>
+                            </button>
+
                             <button
                               type="button"
                               onClick={() => {
@@ -1029,6 +1059,13 @@ export default function AdminPage() {
         isOpen={isSlaManagementOpen}
         onClose={() => setIsSlaManagementOpen(false)}
         workspaceId={selectedWorkspace || leaderWorkspaceIds[0]}
+      />
+
+      {/* Modal de Controle de Visibilidade por Quadro (Líder de Setor e Admin) */}
+      <BoardVisibilityModal
+        board={visibilityModalBoard}
+        isOpen={!!visibilityModalBoard}
+        onClose={() => setVisibilityModalBoard(null)}
       />
     </div>
   );

@@ -25,7 +25,7 @@ export default function Home() {
           supabase.from('workspaces').select('*').order('created_at'),
           supabase.from('workspace_members').select('workspaces(*)').eq('user_id', user.id),
           supabase.from('profiles').select('id, email, role'),
-          supabase.from('boards').select('id, name, created_by, workspace_id').order('created_at')
+          supabase.from('boards').select('*').order('created_at')
         ]);
 
         const profiles = profilesRes.data || [];
@@ -61,7 +61,7 @@ export default function Home() {
 
         const allowedBoards = boards.filter(board =>
           canUserAccessBoard({
-            board: { name: board.name, created_by: board.created_by },
+            board,
             user: { id: user.id, email: user.email || '' },
             userRole: profile?.role,
             visibilityMode,

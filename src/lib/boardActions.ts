@@ -1,6 +1,6 @@
 import { QueryClient } from '@tanstack/react-query';
 import { supabase, getFastUser } from './supabaseClient';
-import { isPersonalBoardOfUser, hasAssigneeEmail, normalizeStr } from './privacy';
+import { isPersonalBoardOfUser, hasAssigneeEmail, normalizeStr, type BoardVisibilityScope } from './privacy';
 
 /**
  * Busca todas as tarefas pertencentes ao quadro atual + tarefas criadas em outros quadros
@@ -209,6 +209,82 @@ export async function renameBoard({
     queryClient.invalidateQueries({ queryKey: ['admin_boards_management'] }),
     queryClient.invalidateQueries({ queryKey: ['admin_all_tasks'] }),
     queryClient.invalidateQueries({ queryKey: ['my_work_clean'] })
+  ]);
+
+  return updatedBoard;
+}
+
+export async function updateBoardVisibility({
+  boardId,
+  visibilityScope,
+  allowedUserIds,
+  allowSharedEdit,
+  queryClient
+}: {
+  boardId: string;
+  visibilityScope: BoardVisibilityScope;
+  allowedUserIds: string[];
+  allowSharedEdit: boolean;
+  queryClient: QueryClient;
+}): Promise<any> {
+  const { data: { session } } = await supabase.auth.getSession();
+  if (!session?.access_token) {
+    throw new Error('Sessão expirada. Faça login novamente para alterar a visibilidade.');
+  }
+
+  const response = await fetch('/api/boards/visibility', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${session.access_token}`
+    },
+    body: JSON.stringify({
+      boardId,
+      visibilityScope,
+      allowedUserIds,
+      allowSharedEdit
+    })
+  });
+
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error(result?.error || 'Não foi possível salvar a visibilidade do quadro.');
+  }
+
+  const updatedBoard = result?.board;
+
+  queryClient.setQueriesData({ queryKey: ['sidebar_boards'] }, (old: any) => {
+    if (!Array.isArray(old)) return old;
+    return old.map((b: any) =>
+      b.id === boardId
+        ? {
+            ...b,
+            visibility_scope: updatedBoard?.visibility_scope ?? visibilityScope,
+            allowed_user_ids: updatedBoard?.allowed_user_ids ?? allowedUserIds,
+            allow_shared_edit: updatedBoard?.allow_shared_edit ?? allowSharedEdit
+          }
+        : b
+    );
+  });
+
+  queryClient.setQueryData(['board_access_check', boardId], (old: any) => {
+    if (!old?.board) return old;
+    return {
+      ...old,
+      board: {
+        ...old.board,
+        visibility_scope: updatedBoard?.visibility_scope ?? visibilityScope,
+        allowed_user_ids: updatedBoard?.allowed_user_ids ?? allowedUserIds,
+        allow_shared_edit: updatedBoard?.allow_shared_edit ?? allowSharedEdit
+      }
+    };
+  });
+
+  await Promise.all([
+    queryClient.invalidateQueries({ queryKey: ['sidebar_boards'] }),
+    queryClient.invalidateQueries({ queryKey: ['board_access_check', boardId] }),
+    queryClient.invalidateQueries({ queryKey: ['admin_boards_management'] }),
+    queryClient.invalidateQueries({ queryKey: ['workspace_overview_boards'] })
   ]);
 
   return updatedBoard;

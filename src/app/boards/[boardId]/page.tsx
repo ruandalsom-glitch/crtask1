@@ -6,7 +6,7 @@ import { BoardTableView } from '@/components/board/BoardTableView';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase, getFastUser } from '@/lib/supabaseClient';
 import { useRouter } from 'next/navigation';
-import { canUserAccessBoard, isBoardOwnedByUser } from '@/lib/privacy';
+import { canUserAccessBoard, canUserEditBoard, isBoardOwnedByUser } from '@/lib/privacy';
 import { renameBoard } from '@/lib/boardActions';
 import {
   Table2,
@@ -17,11 +17,13 @@ import {
   Grid3x3,
   Search,
   Lock,
+  Globe,
   LayoutGrid,
   Check,
   X
 } from 'lucide-react';
 import { BoardActionsMenu } from '@/components/board/BoardActionsMenu';
+import { BoardVisibilityModal, getBoardVisibilityBadgeMeta } from '@/components/board/BoardVisibilityModal';
 import { getPinnedBoardIds, subscribePinnedBoards } from '@/lib/boardActions';
 
 const TabLoadingSkeleton = () => (
@@ -74,6 +76,7 @@ export default function BoardPage({ params }: { params: Promise<{ boardId: strin
   const [isEditingName, setIsEditingName] = useState(false);
   const [draftName, setDraftName] = useState('');
   const [isSavingName, setIsSavingName] = useState(false);
+  const [isVisibilityModalOpen, setIsVisibilityModalOpen] = useState(false);
 
   useEffect(() => {
     const handleTabSwitch = (e: any) => {
@@ -129,7 +132,7 @@ export default function BoardPage({ params }: { params: Promise<{ boardId: strin
       if (!user) return { allowed: false, reason: 'unauthenticated', userRole: 'user' };
 
       const [boardRes, profiles, workspacesRes] = await Promise.all([
-        supabase.from('boards').select('id, name, workspace_id, created_by').eq('id', boardId).single(),
+        supabase.from('boards').select('*').eq('id', boardId).single(),
         queryClient.fetchQuery({
           queryKey: ['all_profiles'],
           queryFn: async () => {
@@ -180,7 +183,7 @@ export default function BoardPage({ params }: { params: Promise<{ boardId: strin
       }
 
       const allowed = canUserAccessBoard({
-        board: { name: board.name, created_by: board.created_by },
+        board,
         user: { id: user.id, email: user.email || '' },
         userRole,
         visibilityMode,
@@ -202,11 +205,13 @@ export default function BoardPage({ params }: { params: Promise<{ boardId: strin
         null;
 
       if (allowed) {
-        const isOwnBoard = isBoardOwnedByUser(
-          { name: board.name, created_by: board.created_by },
-          { id: user.id, email: user.email || '' }
-        );
-        const canEdit = userRole === 'admin' || userRole === 'leader' || isOwnBoard;
+        const canEdit = canUserEditBoard({
+          board,
+          user: { id: user.id, email: user.email || '' },
+          userRole,
+          visibilityMode,
+          profiles
+        });
 
         return { allowed: true, canEdit, board, workspace, userRole, visibleTabs, creatorProfile, currentUserId: user.id, redirectBoardId: null };
       }
@@ -256,8 +261,10 @@ export default function BoardPage({ params }: { params: Promise<{ boardId: strin
   const boardName = accessCheck?.board?.name || 'Quadro';
   const creatorProfile = accessCheck?.creatorProfile;
   const currentUserId = accessCheck?.currentUserId || null;
+  const isAdminOrLeader = accessCheck?.userRole === 'admin' || accessCheck?.userRole === 'leader';
   const isReadOnly = accessCheck?.canEdit === false;
   const visibleTabs: string[] = accessCheck?.visibleTabs || ['tabela', 'kanban', 'calendario', 'rotina', 'escala', 'turnos'];
+  const visibilityMeta = getBoardVisibilityBadgeMeta(accessCheck?.board);
 
   const [pinnedBoardIds, setPinnedBoardIds] = useState<string[]>([]);
   useEffect(() => {
@@ -428,20 +435,48 @@ export default function BoardPage({ params }: { params: Promise<{ boardId: strin
                         workspace_id: accessCheck?.board?.workspace_id
                       }}
                       canEdit={!isReadOnly}
+                      canManageVisibility={isAdminOrLeader}
                       userId={currentUserId}
                       isPinned={pinnedBoardIds.includes(boardId)}
                       isCurrentBoard={true}
                       onStartRename={!isReadOnly ? handleStartRename : undefined}
+                      onOpenVisibility={isAdminOrLeader ? () => setIsVisibilityModalOpen(true) : undefined}
                       variant="header"
                     />
                   </div>
                 )}
 
-                {/* Badge de Privacidade */}
-                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-slate-100 dark:bg-white/[0.06] text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-white/[0.1] shrink-0">
-                  <Lock className="w-3 h-3 text-slate-500 dark:text-slate-400" />
-                  <span>Acesso restrito ao setor</span>
-                </span>
+                {/* Badge / Botão de Visibilidade (interativo apenas para Líderes de Setor e Admins) */}
+                {isAdminOrLeader ? (
+                  <button
+                    type="button"
+                    onClick={() => setIsVisibilityModalOpen(true)}
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold border transition-all cursor-pointer shrink-0 ${
+                      visibilityMeta.tone === 'emerald'
+                        ? 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-500/30 hover:bg-emerald-100 dark:hover:bg-emerald-500/25'
+                        : visibilityMeta.tone === 'blue'
+                        ? 'bg-blue-50 dark:bg-indigo-500/15 text-blue-700 dark:text-indigo-300 border-blue-200 dark:border-indigo-500/30 hover:bg-blue-100 dark:hover:bg-indigo-500/25'
+                        : visibilityMeta.tone === 'amber'
+                        ? 'bg-amber-50 dark:bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-500/30 hover:bg-amber-100 dark:hover:bg-amber-500/25'
+                        : 'bg-slate-100 dark:bg-white/[0.06] text-slate-700 dark:text-slate-300 border-slate-200 dark:border-white/[0.1] hover:bg-slate-200/80 dark:hover:bg-white/[0.12]'
+                    }`}
+                    title="Configurar quem pode visualizar este quadro"
+                  >
+                    {visibilityMeta.scope === 'all' ? (
+                      <Globe className="w-3 h-3" />
+                    ) : visibilityMeta.scope === 'specific' ? (
+                      <Users className="w-3 h-3" />
+                    ) : (
+                      <Lock className="w-3 h-3" />
+                    )}
+                    <span>{visibilityMeta.label}</span>
+                  </button>
+                ) : (
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-slate-100 dark:bg-white/[0.06] text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-white/[0.1] shrink-0">
+                    <Lock className="w-3 h-3 text-slate-500 dark:text-slate-400" />
+                    <span>{visibilityMeta.scope === 'default' ? 'Acesso restrito ao setor' : visibilityMeta.label}</span>
+                  </span>
+                )}
 
                 {isReadOnly && (
                   <span className="text-[10px] uppercase tracking-wider bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 font-bold px-2 py-0.5 rounded-full border border-slate-200 dark:border-slate-700 shrink-0">
@@ -542,6 +577,15 @@ export default function BoardPage({ params }: { params: Promise<{ boardId: strin
           <BoardCalendarView boardId={boardId} isReadOnly={isReadOnly} />
         )}
       </div>
+
+      {/* Modal de Controle de Visibilidade do Quadro (apenas Líder de Setor e Admin) */}
+      {isAdminOrLeader && (
+        <BoardVisibilityModal
+          board={accessCheck?.board || null}
+          isOpen={isVisibilityModalOpen}
+          onClose={() => setIsVisibilityModalOpen(false)}
+        />
+      )}
     </div>
   );
 }

@@ -40,6 +40,7 @@ import { useRouter, usePathname } from 'next/navigation';
 import { canUserAccessBoard, isBoardOwnedByUser } from '@/lib/privacy';
 import { renameBoard, getPinnedBoardIds, subscribePinnedBoards } from '@/lib/boardActions';
 import { BoardActionsMenu } from '@/components/board/BoardActionsMenu';
+import { BoardVisibilityModal, type BoardVisibilityTarget } from '@/components/board/BoardVisibilityModal';
 import { useDesktopAppStatus } from '@/lib/useIsDesktopApp';
 import { NotificationBell } from './NotificationBell';
 import {
@@ -81,6 +82,7 @@ export function UnifiedSidebar({ isCollapsed, onToggleCollapse }: UnifiedSidebar
   const [editingBoardId, setEditingBoardId] = useState<string | null>(null);
   const [editingBoardName, setEditingBoardName] = useState('');
   const [isRenamingBoard, setIsRenamingBoard] = useState(false);
+  const [visibilityModalBoard, setVisibilityModalBoard] = useState<BoardVisibilityTarget | null>(null);
 
   const userButtonRef = useRef<HTMLDivElement>(null);
   const dropdownRef = useRef<HTMLDivElement>(null);
@@ -169,7 +171,7 @@ export function UnifiedSidebar({ isCollapsed, onToggleCollapse }: UnifiedSidebar
       if (!activeWorkspaceId || !userProfile?.id) return [];
       const activeWsObj = workspaces?.find((w: any) => w.id === activeWorkspaceId);
       const [boardsRes, workspaceRes] = await Promise.all([
-        supabase.from('boards').select('id, name, workspace_id, created_by').eq('workspace_id', activeWorkspaceId).order('created_at'),
+        supabase.from('boards').select('*').eq('workspace_id', activeWorkspaceId).order('created_at'),
         activeWsObj?.visibility_mode
           ? Promise.resolve({ data: { visibility_mode: activeWsObj.visibility_mode } })
           : supabase.from('workspaces').select('visibility_mode').eq('id', activeWorkspaceId).maybeSingle()
@@ -184,7 +186,7 @@ export function UnifiedSidebar({ isCollapsed, onToggleCollapse }: UnifiedSidebar
 
       return data.filter((board: any) =>
         canUserAccessBoard({
-          board: { name: board.name, created_by: board.created_by },
+          board,
           user: { id: userProfile.id, email: userProfile.email || '' },
           userRole,
           visibilityMode,
@@ -893,6 +895,7 @@ export function UnifiedSidebar({ isCollapsed, onToggleCollapse }: UnifiedSidebar
                     <BoardActionsMenu
                       board={{ id: b.id, name: b.name, workspace_id: b.workspace_id || activeWorkspaceId }}
                       canEdit={canEditBoard}
+                      canManageVisibility={isAdminOrLeader}
                       userId={userProfile?.id}
                       isPinned={isPinned}
                       isCurrentBoard={isActive}
@@ -901,6 +904,7 @@ export function UnifiedSidebar({ isCollapsed, onToggleCollapse }: UnifiedSidebar
                         setEditingBoardId(b.id);
                         setEditingBoardName(b.name || '');
                       }}
+                      onOpenVisibility={isAdminOrLeader ? () => setVisibilityModalBoard(b) : undefined}
                       variant="sidebar"
                       className="absolute right-1.5"
                     />
@@ -1245,6 +1249,15 @@ export function UnifiedSidebar({ isCollapsed, onToggleCollapse }: UnifiedSidebar
           </div>
         </div>,
         document.body
+      )}
+
+      {/* Modal de Controle de Visibilidade do Quadro (apenas Líder de Setor e Admin) */}
+      {isAdminOrLeader && (
+        <BoardVisibilityModal
+          board={visibilityModalBoard}
+          isOpen={!!visibilityModalBoard}
+          onClose={() => setVisibilityModalBoard(null)}
+        />
       )}
     </aside>
   );

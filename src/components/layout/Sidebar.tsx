@@ -91,7 +91,7 @@ export function Sidebar() {
 
       const activeWsObj = workspaces?.find((w: any) => w.id === activeWorkspaceId);
       const [boardsRes, workspaceRes] = await Promise.all([
-        supabase.from('boards').select('id, name, workspace_id, created_by').eq('workspace_id', activeWorkspaceId).order('created_at'),
+        supabase.from('boards').select('*').eq('workspace_id', activeWorkspaceId).order('created_at'),
         activeWsObj?.visibility_mode
           ? Promise.resolve({ data: { visibility_mode: activeWsObj.visibility_mode } })
           : supabase.from('workspaces').select('visibility_mode').eq('id', activeWorkspaceId).maybeSingle()
@@ -108,7 +108,7 @@ export function Sidebar() {
 
       const allowedBoards = data.filter((board: any) =>
         canUserAccessBoard({
-          board: { name: board.name, created_by: board.created_by },
+          board,
           user: { id: userProfile.id, email: userProfile.email || '' },
           userRole: userRole,
           visibilityMode,

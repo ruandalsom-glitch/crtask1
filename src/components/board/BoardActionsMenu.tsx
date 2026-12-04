@@ -14,7 +14,8 @@ import {
   CheckCheck,
   Trash2,
   Check,
-  Loader2
+  Loader2,
+  Eye
 } from 'lucide-react';
 import {
   deleteBoard,
@@ -31,11 +32,13 @@ export interface BoardActionsMenuProps {
     workspace_id?: string | null;
   };
   canEdit: boolean;
+  canManageVisibility?: boolean;
   userId?: string | null;
   isPinned?: boolean;
   isCurrentBoard?: boolean;
   fallbackRedirectBoardId?: string | null;
   onStartRename?: () => void;
+  onOpenVisibility?: () => void;
   variant?: 'sidebar' | 'header';
   className?: string;
 }
@@ -43,11 +46,13 @@ export interface BoardActionsMenuProps {
 export function BoardActionsMenu({
   board,
   canEdit,
+  canManageVisibility = false,
   userId,
   isPinned = false,
   isCurrentBoard = false,
   fallbackRedirectBoardId = null,
   onStartRename,
+  onOpenVisibility,
   variant = 'sidebar',
   className = ''
 }: BoardActionsMenuProps) {
@@ -312,6 +317,22 @@ export function BoardActionsMenu({
               >
                 <Pencil className="w-3.5 h-3.5 text-slate-400" />
                 <span>Editar nome</span>
+              </button>
+            )}
+
+            {canManageVisibility && onOpenVisibility && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setIsOpen(false);
+                  onOpenVisibility();
+                }}
+                className="w-full flex items-center gap-2.5 px-3 py-2 text-left hover:bg-blue-50 dark:hover:bg-indigo-500/15 text-blue-700 dark:text-indigo-300 font-semibold transition-colors cursor-pointer"
+              >
+                <Eye className="w-3.5 h-3.5 text-blue-600 dark:text-indigo-400" />
+                <span>Visibilidade / Acesso</span>
               </button>
             )}
 

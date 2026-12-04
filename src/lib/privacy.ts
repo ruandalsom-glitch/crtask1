@@ -1,4 +1,29 @@
 export type VisibilityMode = 'own_only' | 'all_except_leaders' | 'all_vs_all';
+export type BoardVisibilityScope = 'default' | 'all' | 'specific' | 'private';
+
+export interface BoardPrivacyMeta {
+  name?: string | null;
+  created_by?: string | null;
+  visibility_scope?: BoardVisibilityScope | string | null;
+  allowed_user_ids?: string[] | string | null;
+  allow_shared_edit?: boolean | null;
+}
+
+export function parseAllowedUserIds(raw?: string[] | string | null): string[] {
+  if (!raw) return [];
+  if (Array.isArray(raw)) {
+    return raw.filter((v): v is string => typeof v === 'string' && v.trim().length > 0);
+  }
+  if (typeof raw === 'string') {
+    try {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        return parsed.filter((v): v is string => typeof v === 'string' && v.trim().length > 0);
+      }
+    } catch {}
+  }
+  return [];
+}
 
 export function normalizeStr(str?: string | null): string {
   if (!str) return '';
@@ -108,7 +133,7 @@ export function isBoardOwnedByAnyLeaderOrAdmin(
 }
 
 export function canUserAccessBoard(options: {
-  board: { name?: string | null; created_by?: string | null };
+  board: BoardPrivacyMeta;
   user: { id?: string | null; email?: string | null };
   userRole?: 'admin' | 'leader' | 'user' | string | null;
   visibilityMode?: VisibilityMode | string | null;
@@ -126,19 +151,57 @@ export function canUserAccessBoard(options: {
     return true;
   }
 
+  // 3. Regra explícita definida no próprio quadro pelo Líder/Admin (sobrepõe a regra geral do setor)
+  const scope = (board.visibility_scope || 'default') as BoardVisibilityScope;
+  if (scope === 'all') {
+    return true;
+  }
+  if (scope === 'specific') {
+    if (!user.id) return false;
+    const allowedIds = parseAllowedUserIds(board.allowed_user_ids);
+    return allowedIds.includes(user.id);
+  }
+  if (scope === 'private') {
+    return false;
+  }
+
   const activeMode = visibilityMode || 'own_only';
 
-  // 3. Ver todos x todos (Modo 'all_vs_all')
+  // 4. Ver todos x todos (Modo 'all_vs_all')
   if (activeMode === 'all_vs_all') {
     return true;
   }
 
-  // 4. Modo 'all_except_leaders' (Todos veem todos, menos quadros dos Líderes/Admins)
+  // 5. Modo 'all_except_leaders' (Todos veem todos, menos quadros dos Líderes/Admins)
   if (activeMode === 'all_except_leaders') {
     const isLeaderBoard = isBoardOwnedByAnyLeaderOrAdmin(board, profiles);
     return !isLeaderBoard;
   }
 
-  // 5. Modo 'own_only' (Padrão: Apenas o próprio quadro)
+  // 6. Modo 'own_only' (Padrão: Apenas o próprio quadro)
+  return false;
+}
+
+export function canUserEditBoard(options: {
+  board: BoardPrivacyMeta;
+  user: { id?: string | null; email?: string | null };
+  userRole?: 'admin' | 'leader' | 'user' | string | null;
+  visibilityMode?: VisibilityMode | string | null;
+  profiles: { id?: string | null; email: string; role?: string | null }[];
+}): boolean {
+  const { board, user, userRole } = options;
+
+  if (userRole === 'admin' || userRole === 'leader') {
+    return true;
+  }
+
+  if (isBoardOwnedByUser(board, user)) {
+    return true;
+  }
+
+  if (board.allow_shared_edit && canUserAccessBoard(options)) {
+    return true;
+  }
+
   return false;
 }
