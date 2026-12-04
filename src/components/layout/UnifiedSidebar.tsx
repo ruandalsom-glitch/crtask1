@@ -42,6 +42,12 @@ import { renameBoard, getPinnedBoardIds, subscribePinnedBoards } from '@/lib/boa
 import { BoardActionsMenu } from '@/components/board/BoardActionsMenu';
 import { useDesktopAppStatus } from '@/lib/useIsDesktopApp';
 import { NotificationBell } from './NotificationBell';
+import {
+  SantaHatBadge,
+  isChristmasThemeEnabled,
+  setChristmasThemeEnabled,
+  CHRISTMAS_THEME_EVENT
+} from './ChristmasOverlay';
 
 interface UnifiedSidebarProps {
   isCollapsed: boolean;
@@ -69,6 +75,7 @@ export function UnifiedSidebar({ isCollapsed, onToggleCollapse }: UnifiedSidebar
   const [isUserMenuOpen, setIsUserMenuOpen] = useState(false);
   const [dropdownPos, setDropdownPos] = useState<{ bottom: number; left: number } | null>(null);
   const [isDarkMode, setIsDarkMode] = useState(false);
+  const [isChristmasMode, setIsChristmasMode] = useState(true);
   const [isUploadingAvatar, setIsUploadingAvatar] = useState(false);
   const [currentTab, setCurrentTab] = useState<string>('tabela');
   const [editingBoardId, setEditingBoardId] = useState<string | null>(null);
@@ -239,6 +246,23 @@ export function UnifiedSidebar({ isCollapsed, onToggleCollapse }: UnifiedSidebar
       window.removeEventListener('storage', syncTheme);
     };
   }, []);
+
+  useEffect(() => {
+    const syncChristmas = () => setIsChristmasMode(isChristmasThemeEnabled());
+    syncChristmas();
+    window.addEventListener(CHRISTMAS_THEME_EVENT, syncChristmas);
+    window.addEventListener('storage', syncChristmas);
+    return () => {
+      window.removeEventListener(CHRISTMAS_THEME_EVENT, syncChristmas);
+      window.removeEventListener('storage', syncChristmas);
+    };
+  }, []);
+
+  const toggleChristmasTheme = () => {
+    const next = !isChristmasMode;
+    setIsChristmasMode(next);
+    setChristmasThemeEnabled(next);
+  };
 
   const toggleTheme = () => {
     const nextMode = !isDarkMode;
@@ -421,17 +445,25 @@ export function UnifiedSidebar({ isCollapsed, onToggleCollapse }: UnifiedSidebar
       <div className={`h-16 flex items-center border-b border-slate-200 dark:border-white/[0.06] shrink-0 bg-white dark:bg-[#0e121e] ${isCollapsed ? 'justify-center px-1' : 'justify-between px-4'}`}>
         {!isCollapsed ? (
           <>
-            <Link href="/" className="flex items-center gap-2.5 overflow-hidden group">
+            <Link href="/" className="flex items-center gap-2.5 overflow-visible group">
               {/* Box da Logo com fundo escuro elegante para o logo branco ficar 100% visível em ambos os temas */}
-              <div className="w-9 h-9 rounded-xl bg-[#0a0f1d] border border-slate-700/60 p-1.5 shadow-sm flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
+              <div className={`relative w-9 h-9 rounded-xl bg-[#0a0f1d] border p-1.5 shadow-sm flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform ${
+                isChristmasMode ? 'border-red-500/60 ring-1 ring-amber-400/30' : 'border-slate-700/60'
+              }`}>
+                {isChristmasMode && (
+                  <SantaHatBadge className="w-6 h-6 absolute -top-3 -right-2 rotate-12 z-10" />
+                )}
                 <img src="/logo.png" alt="CR Task" className="w-full h-full object-contain" />
               </div>
               <div className="flex flex-col min-w-0">
-                <span className="font-extrabold text-[15px] tracking-tight text-slate-900 dark:text-white leading-tight">
+                <span className="font-extrabold text-[15px] tracking-tight text-slate-900 dark:text-white leading-tight flex items-center gap-1.5">
                   CR Task
+                  {isChristmasMode && <span className="text-xs leading-none" title="Feliz Natal!">🎄</span>}
                 </span>
-                <span className="text-[10px] text-slate-500 dark:text-slate-400 font-medium tracking-wide truncate">
-                  Workspace Operacional
+                <span className={`text-[10px] font-medium tracking-wide truncate ${
+                  isChristmasMode ? 'text-red-600 dark:text-red-400 font-semibold' : 'text-slate-500 dark:text-slate-400'
+                }`}>
+                  {isChristmasMode ? 'Edição Especial de Natal' : 'Workspace Operacional'}
                 </span>
               </div>
             </Link>
@@ -1158,6 +1190,36 @@ export function UnifiedSidebar({ isCollapsed, onToggleCollapse }: UnifiedSidebar
                   : 'bg-slate-100 dark:bg-slate-800 text-slate-500 border-slate-200 dark:border-slate-700'
               }`}>
                 {isDarkMode ? 'Ligado' : 'Desligado'}
+              </span>
+            </button>
+
+            {/* 5.1 Alternador de Tema de Natal */}
+            <button
+              type="button"
+              onClick={toggleChristmasTheme}
+              className="flex items-center justify-between w-full px-2.5 py-2 hover:bg-slate-100 dark:hover:bg-white/[0.06] rounded-xl text-xs font-semibold text-slate-700 dark:text-slate-200 transition-colors cursor-pointer"
+            >
+              <div className="flex items-center gap-2.5">
+                <div className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 text-sm ${
+                  isChristmasMode
+                    ? 'bg-red-50 dark:bg-red-500/15'
+                    : 'bg-slate-100 dark:bg-slate-800 grayscale opacity-60'
+                }`}>
+                  🎄
+                </div>
+                <div className="flex flex-col text-left">
+                  <span>Tema de Natal</span>
+                  <span className="text-[10px] font-normal text-slate-400">
+                    {isChristmasMode ? 'Neve e pisca-pisca ativos' : 'Decoração pausada'}
+                  </span>
+                </div>
+              </div>
+              <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
+                isChristmasMode
+                  ? 'bg-red-50 dark:bg-red-950 text-red-700 dark:text-red-300 border-red-200 dark:border-red-800'
+                  : 'bg-slate-100 dark:bg-slate-800 text-slate-500 border-slate-200 dark:border-slate-700'
+              }`}>
+                {isChristmasMode ? 'Ativo' : 'Inativo'}
               </span>
             </button>
 

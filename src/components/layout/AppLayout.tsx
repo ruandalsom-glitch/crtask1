@@ -2,6 +2,7 @@
 
 import { usePathname, useRouter } from 'next/navigation';
 import { UnifiedSidebar } from "@/components/layout/UnifiedSidebar";
+import { ChristmasOverlay } from "@/components/layout/ChristmasOverlay";
 import { useEffect, useCallback, useState } from 'react';
 import { supabase, getFastUser } from '@/lib/supabaseClient';
 
@@ -145,11 +146,17 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
   }, [pathname, router]);
 
   if (pathname === '/login' || pathname === '/reset-password') {
-    return <main className="flex-1 w-full bg-slate-50 dark:bg-[#07090e] min-h-screen transition-colors duration-150">{children}</main>;
+    return (
+      <>
+        <ChristmasOverlay />
+        <main className="flex-1 w-full bg-slate-50 dark:bg-[#07090e] min-h-screen transition-colors duration-150">{children}</main>
+      </>
+    );
   }
 
   return (
     <div className="flex h-screen overflow-hidden w-full bg-slate-50 dark:bg-[#0b0e17] text-slate-900 dark:text-slate-100">
+      <ChristmasOverlay />
       {/* Sidebar Única e Integrada (ClickUp/Monday Modern Style) */}
       <UnifiedSidebar
         isCollapsed={isSidebarCollapsed}
