@@ -2816,7 +2816,7 @@ export function BoardMonthlyRosterView({ boardId, isReadOnly }: { boardId: strin
       </div>
 
       {/* 3. CONTEÚDO PRINCIPAL RENDERIZADO POR ABA */}
-      <div className="flex-1 overflow-auto relative">
+      <div className={`flex-1 min-h-0 relative ${activeViewMode === 'matriz' ? 'overflow-hidden flex flex-col' : 'overflow-auto'}`}>
         
         {/* ============================================================== */}
         {/* VISÃO ESPECIAL: CARD INDIVIDUAL (FORMATO GO DA IMAGEM) */}
@@ -2904,11 +2904,11 @@ export function BoardMonthlyRosterView({ boardId, isReadOnly }: { boardId: strin
         {/* VISÃO 1: MATRIZ MENSAL (PLANILHA DE REFERÊNCIA) */}
         {/* ============================================================== */}
         {activeViewMode === 'matriz' && (
-          <div className="h-full w-full overflow-auto bg-white p-4">
-            <div className="inline-block min-w-full align-middle border border-slate-200 rounded-xl overflow-hidden shadow-xs">
+          <div className="flex-1 min-h-0 h-full w-full bg-white dark:bg-[#0b0e17] p-3 md:p-4 flex flex-col overflow-hidden">
+            <div className="flex-1 min-h-0 w-full overflow-auto border border-slate-200 dark:border-slate-700 rounded-xl shadow-xs bg-white dark:bg-[#0f172a] relative">
               
-              {/* TABELA COM LARGURAS FIXAS E CABEÇALHO PERFEITAMENTE ALINHADO */}
-              <table className="border-collapse text-xs select-none table-fixed">
+              {/* TABELA COM CABEÇALHO E COLUNA DE COLABORADORES FIXOS + SCROLL VERTICAL E HORIZONTAL */}
+              <table className="border-separate border-spacing-0 text-xs select-none table-fixed w-max min-w-full">
                 
                 {/* COLGROUP COM LARGURAS RÍGIDAS PARA ALINHAMENTO PIXEL-PERFECT */}
                 <colgroup>
@@ -2924,12 +2924,12 @@ export function BoardMonthlyRosterView({ boardId, isReadOnly }: { boardId: strin
                   <col style={{ width: '42px', minWidth: '42px' }} />
                 </colgroup>
 
-                {/* CABEÇALHO COM OS DIAS DO MÊS DIRETAMENTE EM CIMA DAS CÉLULAS */}
+                {/* CABEÇALHO FIXO NO TOPO COM OS DIAS DO MÊS */}
                 <thead>
-                  <tr className="bg-slate-100 text-slate-700 divide-x divide-slate-200 border-b border-slate-200 sticky top-0 z-30 shadow-2xs h-12">
+                  <tr className="bg-slate-100 text-slate-700 h-12">
                     
-                    {/* Coluna Fixa do Colaborador */}
-                    <th className="sticky left-0 z-40 bg-slate-100 text-slate-800 px-3 py-2 text-left font-bold text-xs uppercase tracking-wider border-r border-slate-200">
+                    {/* Coluna Fixa no Topo e à Esquerda (Colaborador) */}
+                    <th className="sticky top-0 left-0 z-40 bg-slate-100 text-slate-800 px-3 py-2 text-left font-bold text-xs uppercase tracking-wider border-r border-b border-slate-200 shadow-[2px_1px_4px_-1px_rgba(0,0,0,0.08)]">
                       <div className="flex items-center justify-between">
                         <span>Colaborador</span>
                         <span className="text-[10px] text-slate-500 font-semibold">
@@ -2938,11 +2938,11 @@ export function BoardMonthlyRosterView({ boardId, isReadOnly }: { boardId: strin
                       </div>
                     </th>
 
-                    {/* Colunas dos Dias 1..31 (Diretamente alinhadas com as células abaixo) */}
+                    {/* Colunas dos Dias 1..31 (Fixas no topo ao rolar para baixo) */}
                     {monthDaysList.map(d => (
                       <th 
                         key={d.dateStr} 
-                        className={`p-0 text-center font-bold transition-colors border-r ${
+                        className={`sticky top-0 z-30 p-0 text-center font-bold transition-colors border-r border-b ${
                           d.isSunday 
                             ? 'bg-purple-50 text-purple-900 border-purple-200/80' 
                             : d.isWeekend 
@@ -2961,30 +2961,30 @@ export function BoardMonthlyRosterView({ boardId, isReadOnly }: { boardId: strin
                       </th>
                     ))}
 
-                    {/* Colunas de Resumo de Totais */}
-                    <th className="bg-emerald-50 text-emerald-800 px-1 py-1 text-center font-bold text-[10px] border-r border-slate-200" title="Dias Trabalhados">
+                    {/* Colunas de Resumo de Totais (Fixas no topo) */}
+                    <th className="sticky top-0 z-30 bg-emerald-50 text-emerald-800 px-1 py-1 text-center font-bold text-[10px] border-r border-b border-slate-200" title="Dias Trabalhados">
                       ✓
                     </th>
-                    <th className="bg-green-50 text-green-800 px-1 py-1 text-center font-bold text-[10px] border-r border-slate-200" title="Total Folgas (FG/DOM/DOFF/FJ)">
+                    <th className="sticky top-0 z-30 bg-green-50 text-green-800 px-1 py-1 text-center font-bold text-[10px] border-r border-b border-slate-200" title="Total Folgas (FG/DOM/DOFF/FJ)">
                       FG
                     </th>
-                    <th className="bg-amber-50 text-amber-800 px-1 py-1 text-center font-bold text-[10px] border-r border-slate-200" title="Férias">
+                    <th className="sticky top-0 z-30 bg-amber-50 text-amber-800 px-1 py-1 text-center font-bold text-[10px] border-r border-b border-slate-200" title="Férias">
                       FÉR
                     </th>
-                    <th className="bg-sky-50 text-sky-800 px-1 py-1 text-center font-bold text-[10px] border-r border-slate-200" title="Atestados">
+                    <th className="sticky top-0 z-30 bg-sky-50 text-sky-800 px-1 py-1 text-center font-bold text-[10px] border-r border-b border-slate-200" title="Atestados">
                       AT
                     </th>
-                    <th className="bg-pink-50 text-pink-800 px-1 py-1 text-center font-bold text-[10px] border-r border-slate-200" title="Home Office">
+                    <th className="sticky top-0 z-30 bg-pink-50 text-pink-800 px-1 py-1 text-center font-bold text-[10px] border-r border-b border-slate-200" title="Home Office">
                       HM
                     </th>
-                    <th className="bg-red-50 text-red-800 px-1 py-1 text-center font-bold text-[10px] border-r border-slate-200" title="Atrasos / Faltas">
+                    <th className="sticky top-0 z-30 bg-red-50 text-red-800 px-1 py-1 text-center font-bold text-[10px] border-r border-b border-slate-200" title="Atrasos / Faltas">
                       ATR
                     </th>
                   </tr>
                 </thead>
 
                 {/* CORPO DA TABELA (ÚNICO TBODY VÁLIDO) */}
-                <tbody className="divide-y divide-slate-200 bg-white">
+                <tbody className="bg-white">
                   {flattenedMembers.length === 0 ? (
                     <tr>
                       <td colSpan={monthDaysList.length + 7} className="p-12 text-center text-slate-400">
@@ -3012,11 +3012,11 @@ export function BoardMonthlyRosterView({ boardId, isReadOnly }: { boardId: strin
                       return (
                         <tr 
                           key={`${item.turnoId}_${member}`}
-                          className="hover:bg-slate-50/80 transition-colors divide-x divide-slate-100 group/row"
+                          className="hover:bg-slate-50/80 transition-colors group/row"
                         >
                           
-                          {/* COLUNA FIXA: NOME DO COLABORADOR, TURNO E CARGO */}
-                          <td className="sticky left-0 z-10 bg-white group-hover/row:bg-slate-50 px-3 py-2 border-r border-slate-200 shadow-2xs">
+                          {/* COLUNA FIXA À ESQUERDA: NOME DO COLABORADOR, TURNO E CARGO */}
+                          <td className="sticky left-0 z-20 bg-white group-hover/row:bg-slate-50 px-3 py-2 border-r border-b border-slate-200 shadow-[2px_0_6px_-2px_rgba(0,0,0,0.08)]">
                             <div className="flex items-center justify-between gap-1.5">
                               <div className="flex items-center gap-2.5 min-w-0">
                                 
@@ -3100,13 +3100,13 @@ export function BoardMonthlyRosterView({ boardId, isReadOnly }: { boardId: strin
                                     currentTimeText: def?.isCustomTime ? customText : ''
                                   });
                                 }}
-                                className={`p-0.5 text-center transition-all relative ${
+                                className={`p-0.5 text-center transition-all relative border-r border-b border-slate-100 ${
                                   d.isSunday 
                                     ? 'bg-purple-50/20' 
                                     : d.isWeekend 
                                       ? 'bg-slate-50/60' 
                                       : 'bg-white'
-                                } ${canManageRoster ? 'cursor-pointer hover:ring-2 hover:ring-blue-400 hover:z-20' : ''}`}
+                                } ${canManageRoster ? 'cursor-pointer hover:ring-2 hover:ring-blue-400 hover:z-10' : ''}`}
                               >
                                 <div className="h-7 w-full flex items-center justify-center">
                                   {def ? (
@@ -3127,22 +3127,22 @@ export function BoardMonthlyRosterView({ boardId, isReadOnly }: { boardId: strin
                           })}
 
                           {/* COLUNAS DE RESUMO DE TOTAIS */}
-                          <td className="px-1.5 py-1 text-center font-bold text-emerald-700 bg-emerald-50/40">
+                          <td className="px-1.5 py-1 text-center font-bold text-emerald-700 bg-emerald-50/40 border-r border-b border-slate-100">
                             {stats?.totalWork || 0}
                           </td>
-                          <td className="px-1.5 py-1 text-center font-bold text-green-800 bg-green-50/40">
+                          <td className="px-1.5 py-1 text-center font-bold text-green-800 bg-green-50/40 border-r border-b border-slate-100">
                             {stats?.totalOff || 0}
                           </td>
-                          <td className="px-1.5 py-1 text-center font-bold text-amber-700 bg-amber-50/40">
+                          <td className="px-1.5 py-1 text-center font-bold text-amber-700 bg-amber-50/40 border-r border-b border-slate-100">
                             {stats?.totalVacation || 0}
                           </td>
-                          <td className="px-1.5 py-1 text-center font-bold text-sky-700 bg-sky-50/40">
+                          <td className="px-1.5 py-1 text-center font-bold text-sky-700 bg-sky-50/40 border-r border-b border-slate-100">
                             {stats?.totalMedical || 0}
                           </td>
-                          <td className="px-1.5 py-1 text-center font-bold text-pink-700 bg-pink-50/40">
+                          <td className="px-1.5 py-1 text-center font-bold text-pink-700 bg-pink-50/40 border-r border-b border-slate-100">
                             {stats?.totalRemote || 0}
                           </td>
-                          <td className="px-1.5 py-1 text-center font-bold text-red-700 bg-red-50/40">
+                          <td className="px-1.5 py-1 text-center font-bold text-red-700 bg-red-50/40 border-r border-b border-slate-100">
                             {stats?.totalDelayOrAbsence || 0}
                           </td>
                         </tr>
