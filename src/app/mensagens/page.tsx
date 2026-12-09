@@ -1482,6 +1482,9 @@ export default function MensagensPage() {
   const [formImagemUrl, setFormImagemUrl] = useState('');
   const [formImagemUrl2, setFormImagemUrl2] = useState('');
   const [formTextoCompleto, setFormTextoCompleto] = useState('');
+  const [isUploadingFormImage1, setIsUploadingFormImage1] = useState(false);
+  const [isUploadingFormImage2, setIsUploadingFormImage2] = useState(false);
+  const [dragOverSlot, setDragOverSlot] = useState<'form1' | 'form2' | 'detail1' | 'detail2' | null>(null);
 
   // Calendário Suspenso de Dias por Mensagem (Direto na Tabela)
   const [calendarPopover, setCalendarPopover] = useState<{
@@ -2078,6 +2081,80 @@ export default function MensagensPage() {
     window.addEventListener('paste', handlePaste);
     return () => window.removeEventListener('paste', handlePaste);
   }, [selectedItemForDetail, detailImage, detailImage2]);
+
+  // Upload de Imagem no Formulário de Criar/Editar Mensagem (Drag & Drop, Colar ou Clique)
+  const handleUploadFormImage = async (file: File, slot: 1 | 2 = 1) => {
+    if (!file.type.startsWith('image/')) {
+      alert('Por favor, arraste ou selecione apenas arquivos de imagem (PNG, JPG, WEBP, GIF).');
+      return;
+    }
+    try {
+      if (slot === 2) setIsUploadingFormImage2(true);
+      else setIsUploadingFormImage1(true);
+
+      const fileExt = file.name.split('.').pop() || 'png';
+      const cleanFileName = `msg_${Date.now()}_${Math.random().toString(36).substring(2, 7)}.${fileExt}`;
+      const filePath = `mensagens/${cleanFileName}`;
+      const { error: upErr } = await supabase.storage.from('attachments').upload(filePath, file, { upsert: true });
+
+      if (!upErr) {
+        const { data: { publicUrl } } = supabase.storage.from('attachments').getPublicUrl(filePath);
+        if (slot === 2) setFormImagemUrl2(publicUrl);
+        else setFormImagemUrl(publicUrl);
+      } else {
+        const reader = new FileReader();
+        reader.onload = (ev) => {
+          const dataUrl = ev.target?.result as string;
+          if (slot === 2) setFormImagemUrl2(dataUrl);
+          else setFormImagemUrl(dataUrl);
+        };
+        reader.readAsDataURL(file);
+      }
+    } catch (err: any) {
+      alert('Erro no envio da imagem: ' + (err?.message || 'Falha ao carregar imagem'));
+    } finally {
+      if (slot === 2) setIsUploadingFormImage2(false);
+      else setIsUploadingFormImage1(false);
+    }
+  };
+
+  // Escuta evento de Colar (Ctrl+V) de imagem quando o modal de Criar/Editar Mensagem estiver aberto
+  useEffect(() => {
+    if (!isModalOpen) return;
+    const handleFormPaste = (e: ClipboardEvent) => {
+      const items = e.clipboardData?.items;
+      if (!items) return;
+      for (let i = 0; i < items.length; i++) {
+        if (items[i].type.indexOf('image') !== -1) {
+          const file = items[i].getAsFile();
+          if (file) {
+            e.preventDefault();
+            const targetSlot: 1 | 2 = formImagemUrl && !formImagemUrl2 ? 2 : 1;
+            handleUploadFormImage(file, targetSlot);
+            break;
+          }
+        }
+      }
+    };
+    window.addEventListener('paste', handleFormPaste);
+    return () => window.removeEventListener('paste', handleFormPaste);
+  }, [isModalOpen, formImagemUrl, formImagemUrl2]);
+
+  // Extrai arquivo de imagem arrastado via Drag & Drop
+  const extractDroppedImageFile = (e: React.DragEvent): File | null => {
+    const files = Array.from(e.dataTransfer?.files || []);
+    const imgFile = files.find(f => f.type.startsWith('image/'));
+    if (imgFile) return imgFile;
+
+    const items = Array.from(e.dataTransfer?.items || []);
+    for (const item of items) {
+      if (item.kind === 'file' && item.type.startsWith('image/')) {
+        const f = item.getAsFile();
+        if (f) return f;
+      }
+    }
+    return null;
+  };
 
   // Upload de Imagem (Supabase Storage 'attachments' com fallback para Data URL)
   const handleUploadImage = async (file: File, slot: 1 | 2 = 1) => {
@@ -4395,9 +4472,9 @@ export default function MensagensPage() {
                 />
               </div>
 
-              {/* Anexo de 1ª Imagem (URL ou Upload) */}
+              {/* Anexo de 1ª Imagem (Arrastar e Soltar, Colar Ctrl+V, Arquivo ou URL) */}
               <div>
-                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 uppercase mb-1 flex items-center justify-between">
+                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 uppercase mb-1.5 flex items-center justify-between">
                   <span className="flex items-center gap-1.5">
                     <ImageIcon className="w-3.5 h-3.5 text-blue-600" />
                     <span>1ª Imagem (Enviada com o Texto)</span>
@@ -4412,51 +4489,101 @@ export default function MensagensPage() {
                     </button>
                   )}
                 </label>
-                <div className="flex gap-2">
+
+                <label
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    if (dragOverSlot !== 'form1') setDragOverSlot('form1');
+                  }}
+                  onDragEnter={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setDragOverSlot('form1');
+                  }}
+                  onDragLeave={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    if (!e.currentTarget.contains(e.relatedTarget as Node)) {
+                      setDragOverSlot(null);
+                    }
+                  }}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setDragOverSlot(null);
+                    const file = extractDroppedImageFile(e);
+                    if (file) {
+                      handleUploadFormImage(file, 1);
+                    } else {
+                      const droppedUrl = e.dataTransfer?.getData('text/uri-list') || e.dataTransfer?.getData('text/plain');
+                      if (droppedUrl && /^https?:\/\//i.test(droppedUrl.trim())) {
+                        setFormImagemUrl(droppedUrl.trim());
+                      }
+                    }
+                  }}
+                  className={`block w-full rounded-xl border-2 border-dashed p-3 text-center transition-all cursor-pointer ${
+                    dragOverSlot === 'form1'
+                      ? 'border-blue-500 bg-blue-50/90 dark:bg-blue-500/20 scale-[1.01] shadow-sm'
+                      : formImagemUrl
+                      ? 'border-blue-200 dark:border-blue-500/40 bg-slate-50/80 dark:bg-[#0f172a] hover:border-blue-400'
+                      : 'border-slate-300 dark:border-slate-700 bg-slate-50/60 dark:bg-[#0f172a] hover:border-blue-400 hover:bg-blue-50/30 dark:hover:bg-blue-500/5'
+                  }`}
+                >
                   <input
-                    type="text"
-                    value={formImagemUrl}
-                    onChange={e => setFormImagemUrl(e.target.value)}
-                    placeholder="Cole a URL da 1ª imagem ou faça upload..."
-                    className="flex-1 bg-slate-50 dark:bg-[#0f172a] border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-medium text-slate-800 dark:text-slate-100 outline-none focus:border-blue-500 focus:bg-white dark:focus:bg-[#0f172a] placeholder:text-slate-400 dark:placeholder:text-slate-500 transition-all"
+                    type="file"
+                    accept="image/*"
+                    disabled={isUploadingFormImage1}
+                    className="hidden"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      if (file) handleUploadFormImage(file, 1);
+                      e.target.value = '';
+                    }}
                   />
-                  <label className="px-3 py-2 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold text-slate-700 dark:text-slate-200 flex items-center gap-1 cursor-pointer transition-colors shrink-0">
-                    <Upload className="w-3.5 h-3.5" />
-                    <span>Arquivo</span>
-                    <input
-                      type="file"
-                      accept="image/*"
-                      className="hidden"
-                      onChange={async (e) => {
-                        const file = e.target.files?.[0];
-                        if (file) {
-                          const fileExt = file.name.split('.').pop() || 'png';
-                          const cleanFileName = `msg_${Date.now()}_${Math.random().toString(36).substring(2, 7)}.${fileExt}`;
-                          const filePath = `mensagens/${cleanFileName}`;
-                          const { error: upErr } = await supabase.storage.from('attachments').upload(filePath, file, { upsert: true });
-                          if (!upErr) {
-                            const { data: { publicUrl } } = supabase.storage.from('attachments').getPublicUrl(filePath);
-                            setFormImagemUrl(publicUrl);
-                          } else {
-                            const reader = new FileReader();
-                            reader.onload = (ev) => setFormImagemUrl(ev.target?.result as string);
-                            reader.readAsDataURL(file);
-                          }
-                        }
-                      }}
-                    />
-                  </label>
-                </div>
-                {formImagemUrl && (
-                  <div className="mt-2 p-2 bg-slate-100/70 dark:bg-[#0f172a] rounded-xl border border-slate-200 dark:border-slate-700 flex justify-center">
-                    <img src={formImagemUrl} alt="Pré-visualização 1" className="max-h-24 object-contain rounded-lg" />
-                  </div>
-                )}
+                  {isUploadingFormImage1 ? (
+                    <div className="py-3 flex flex-col items-center justify-center gap-1.5 text-blue-600 dark:text-blue-400">
+                      <Upload className="w-5 h-5 animate-bounce" />
+                      <span className="text-xs font-bold">Enviando 1ª imagem...</span>
+                    </div>
+                  ) : formImagemUrl ? (
+                    <div className="flex flex-col items-center gap-2">
+                      <img src={formImagemUrl} alt="Pré-visualização 1" className="max-h-28 object-contain rounded-lg shadow-xs" />
+                      <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                        {dragOverSlot === 'form1' ? 'Solte para trocar a 1ª imagem!' : 'Arraste outra imagem aqui ou clique para trocar'}
+                      </span>
+                    </div>
+                  ) : (
+                    <div className="py-2.5 flex flex-col items-center justify-center gap-1">
+                      <div className={`w-9 h-9 rounded-xl flex items-center justify-center transition-colors ${
+                        dragOverSlot === 'form1'
+                          ? 'bg-blue-600 text-white'
+                          : 'bg-blue-50 dark:bg-blue-500/15 text-blue-600 dark:text-blue-400'
+                      }`}>
+                        <Upload className="w-4 h-4" />
+                      </div>
+                      <p className="text-xs font-bold text-slate-700 dark:text-slate-200 mt-0.5">
+                        {dragOverSlot === 'form1' ? 'Solte a 1ª imagem aqui!' : 'Arraste e solte a 1ª imagem aqui'}
+                      </p>
+                      <p className="text-[11px] text-slate-400 dark:text-slate-500">
+                        ou clique para escolher arquivo • também aceita <span className="font-semibold">Ctrl+V</span>
+                      </p>
+                    </div>
+                  )}
+                </label>
+
+                <input
+                  type="text"
+                  value={formImagemUrl}
+                  onChange={e => setFormImagemUrl(e.target.value)}
+                  placeholder="Ou cole a URL direta da 1ª imagem (opcional)..."
+                  className="mt-1.5 w-full bg-slate-50 dark:bg-[#0f172a] border border-slate-200 dark:border-slate-700 rounded-lg px-2.5 py-1.5 text-[11px] font-medium text-slate-700 dark:text-slate-200 outline-none focus:border-blue-500 focus:bg-white dark:focus:bg-[#0f172a] placeholder:text-slate-400 dark:placeholder:text-slate-500 transition-all"
+                />
               </div>
 
-              {/* Anexo de 2ª Imagem (Opcional - Enviada junto no mesmo Ctrl+V) */}
+              {/* Anexo de 2ª Imagem (Opcional - Arrastar e Soltar, Colar Ctrl+V, Arquivo ou URL) */}
               <div>
-                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 uppercase mb-1 flex items-center justify-between">
+                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 uppercase mb-1.5 flex items-center justify-between">
                   <span className="flex items-center gap-1.5">
                     <ImageIcon className="w-3.5 h-3.5 text-amber-500" />
                     <span>2ª Imagem Opcional (Vai junto no mesmo Ctrl+V)</span>
@@ -4471,46 +4598,96 @@ export default function MensagensPage() {
                     </button>
                   )}
                 </label>
-                <div className="flex gap-2">
+
+                <label
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    if (dragOverSlot !== 'form2') setDragOverSlot('form2');
+                  }}
+                  onDragEnter={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setDragOverSlot('form2');
+                  }}
+                  onDragLeave={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    if (!e.currentTarget.contains(e.relatedTarget as Node)) {
+                      setDragOverSlot(null);
+                    }
+                  }}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setDragOverSlot(null);
+                    const file = extractDroppedImageFile(e);
+                    if (file) {
+                      handleUploadFormImage(file, 2);
+                    } else {
+                      const droppedUrl = e.dataTransfer?.getData('text/uri-list') || e.dataTransfer?.getData('text/plain');
+                      if (droppedUrl && /^https?:\/\//i.test(droppedUrl.trim())) {
+                        setFormImagemUrl2(droppedUrl.trim());
+                      }
+                    }
+                  }}
+                  className={`block w-full rounded-xl border-2 border-dashed p-3 text-center transition-all cursor-pointer ${
+                    dragOverSlot === 'form2'
+                      ? 'border-amber-500 bg-amber-50/90 dark:bg-amber-500/20 scale-[1.01] shadow-sm'
+                      : formImagemUrl2
+                      ? 'border-amber-200 dark:border-amber-500/40 bg-amber-50/30 dark:bg-[#0f172a] hover:border-amber-400'
+                      : 'border-slate-300 dark:border-slate-700 bg-slate-50/60 dark:bg-[#0f172a] hover:border-amber-400 hover:bg-amber-50/30 dark:hover:bg-amber-500/5'
+                  }`}
+                >
                   <input
-                    type="text"
-                    value={formImagemUrl2}
-                    onChange={e => setFormImagemUrl2(e.target.value)}
-                    placeholder="Cole a URL da 2ª imagem ou faça upload..."
-                    className="flex-1 bg-slate-50 dark:bg-[#0f172a] border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-medium text-slate-800 dark:text-slate-100 outline-none focus:border-blue-500 focus:bg-white dark:focus:bg-[#0f172a] placeholder:text-slate-400 dark:placeholder:text-slate-500 transition-all"
+                    type="file"
+                    accept="image/*"
+                    disabled={isUploadingFormImage2}
+                    className="hidden"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      if (file) handleUploadFormImage(file, 2);
+                      e.target.value = '';
+                    }}
                   />
-                  <label className="px-3 py-2 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold text-slate-700 dark:text-slate-200 flex items-center gap-1 cursor-pointer transition-colors shrink-0">
-                    <Upload className="w-3.5 h-3.5" />
-                    <span>Arquivo</span>
-                    <input
-                      type="file"
-                      accept="image/*"
-                      className="hidden"
-                      onChange={async (e) => {
-                        const file = e.target.files?.[0];
-                        if (file) {
-                          const fileExt = file.name.split('.').pop() || 'png';
-                          const cleanFileName = `msg_${Date.now()}_${Math.random().toString(36).substring(2, 7)}.${fileExt}`;
-                          const filePath = `mensagens/${cleanFileName}`;
-                          const { error: upErr } = await supabase.storage.from('attachments').upload(filePath, file, { upsert: true });
-                          if (!upErr) {
-                            const { data: { publicUrl } } = supabase.storage.from('attachments').getPublicUrl(filePath);
-                            setFormImagemUrl2(publicUrl);
-                          } else {
-                            const reader = new FileReader();
-                            reader.onload = (ev) => setFormImagemUrl2(ev.target?.result as string);
-                            reader.readAsDataURL(file);
-                          }
-                        }
-                      }}
-                    />
-                  </label>
-                </div>
-                {formImagemUrl2 && (
-                  <div className="mt-2 p-2 bg-slate-100/70 dark:bg-[#0f172a] rounded-xl border border-slate-200 dark:border-slate-700 flex justify-center">
-                    <img src={formImagemUrl2} alt="Pré-visualização 2" className="max-h-24 object-contain rounded-lg" />
-                  </div>
-                )}
+                  {isUploadingFormImage2 ? (
+                    <div className="py-3 flex flex-col items-center justify-center gap-1.5 text-amber-600 dark:text-amber-400">
+                      <Upload className="w-5 h-5 animate-bounce" />
+                      <span className="text-xs font-bold">Enviando 2ª imagem...</span>
+                    </div>
+                  ) : formImagemUrl2 ? (
+                    <div className="flex flex-col items-center gap-2">
+                      <img src={formImagemUrl2} alt="Pré-visualização 2" className="max-h-28 object-contain rounded-lg shadow-xs" />
+                      <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                        {dragOverSlot === 'form2' ? 'Solte para trocar a 2ª imagem!' : 'Arraste outra imagem aqui ou clique para trocar'}
+                      </span>
+                    </div>
+                  ) : (
+                    <div className="py-2 flex flex-col items-center justify-center gap-1">
+                      <div className={`w-8 h-8 rounded-xl flex items-center justify-center transition-colors ${
+                        dragOverSlot === 'form2'
+                          ? 'bg-amber-500 text-white'
+                          : 'bg-amber-50 dark:bg-amber-500/15 text-amber-600 dark:text-amber-400'
+                      }`}>
+                        <Upload className="w-4 h-4" />
+                      </div>
+                      <p className="text-xs font-bold text-slate-700 dark:text-slate-200 mt-0.5">
+                        {dragOverSlot === 'form2' ? 'Solte a 2ª imagem aqui!' : 'Arraste e solte a 2ª imagem aqui (opcional)'}
+                      </p>
+                      <p className="text-[11px] text-slate-400 dark:text-slate-500">
+                        ou clique para escolher arquivo
+                      </p>
+                    </div>
+                  )}
+                </label>
+
+                <input
+                  type="text"
+                  value={formImagemUrl2}
+                  onChange={e => setFormImagemUrl2(e.target.value)}
+                  placeholder="Ou cole a URL direta da 2ª imagem (opcional)..."
+                  className="mt-1.5 w-full bg-slate-50 dark:bg-[#0f172a] border border-slate-200 dark:border-slate-700 rounded-lg px-2.5 py-1.5 text-[11px] font-medium text-slate-700 dark:text-slate-200 outline-none focus:border-amber-500 focus:bg-white dark:focus:bg-[#0f172a] placeholder:text-slate-400 dark:placeholder:text-slate-500 transition-all"
+                />
               </div>
 
               {/* Texto Completo / Mensagem para Disparo */}
@@ -4594,7 +4771,40 @@ export default function MensagensPage() {
               {/* SEÇÃO 1: IMAGENS DO COMUNICADO (SUPORTE A 1 OU 2 IMAGENS) */}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 {/* CARD DA 1ª IMAGEM (ENVIADA COM O TEXTO) */}
-                <div className="flex flex-col">
+                <div
+                  className="flex flex-col"
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    if (dragOverSlot !== 'detail1') setDragOverSlot('detail1');
+                  }}
+                  onDragEnter={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setDragOverSlot('detail1');
+                  }}
+                  onDragLeave={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    if (!e.currentTarget.contains(e.relatedTarget as Node)) {
+                      setDragOverSlot(null);
+                    }
+                  }}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setDragOverSlot(null);
+                    const file = extractDroppedImageFile(e);
+                    if (file) {
+                      handleUploadImage(file, 1);
+                    } else {
+                      const droppedUrl = e.dataTransfer?.getData('text/uri-list') || e.dataTransfer?.getData('text/plain');
+                      if (droppedUrl && /^https?:\/\//i.test(droppedUrl.trim())) {
+                        setDetailImage(droppedUrl.trim());
+                      }
+                    }
+                  }}
+                >
                   <div className="flex items-center justify-between mb-2">
                     <label className="text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider flex items-center gap-1.5">
                       <ImageIcon className="w-4 h-4 text-blue-600" />
@@ -4609,7 +4819,11 @@ export default function MensagensPage() {
                   </div>
 
                   {detailImage ? (
-                    <div className="flex-1 flex flex-col items-center justify-between bg-slate-900/5 dark:bg-[#0f172a] border border-slate-200 dark:border-slate-700 rounded-2xl p-3.5 gap-3">
+                    <div className={`flex-1 flex flex-col items-center justify-between rounded-2xl p-3.5 gap-3 border transition-all ${
+                      dragOverSlot === 'detail1'
+                        ? 'bg-blue-50/80 dark:bg-blue-500/20 border-2 border-dashed border-blue-500 scale-[1.01]'
+                        : 'bg-slate-900/5 dark:bg-[#0f172a] border-slate-200 dark:border-slate-700'
+                    }`}>
                       <div className="relative group max-h-56 w-full flex items-center justify-center overflow-hidden rounded-xl bg-slate-100 dark:bg-slate-900">
                         <img
                           src={detailImage}
@@ -4659,16 +4873,20 @@ export default function MensagensPage() {
                       </div>
                     </div>
                   ) : (
-                    <div className="flex-1 border-2 border-dashed border-slate-200 dark:border-slate-700 hover:border-blue-400 rounded-2xl p-5 text-center bg-slate-50/50 dark:bg-[#0f172a] hover:bg-blue-50/20 dark:hover:bg-blue-500/5 transition-all flex flex-col items-center justify-center gap-2.5">
+                    <div className={`flex-1 border-2 border-dashed rounded-2xl p-5 text-center transition-all flex flex-col items-center justify-center gap-2.5 ${
+                      dragOverSlot === 'detail1'
+                        ? 'border-blue-500 bg-blue-50/90 dark:bg-blue-500/20 scale-[1.01]'
+                        : 'border-slate-200 dark:border-slate-700 hover:border-blue-400 bg-slate-50/50 dark:bg-[#0f172a] hover:bg-blue-50/20 dark:hover:bg-blue-500/5'
+                    }`}>
                       <div className="w-10 h-10 rounded-2xl bg-blue-50 dark:bg-blue-500/10 text-blue-600 dark:text-blue-400 flex items-center justify-center border border-blue-100 dark:border-blue-500/30">
                         <ImageIcon className="w-5 h-5 stroke-[1.5]" />
                       </div>
                       <div>
                         <p className="text-xs font-bold text-slate-800 dark:text-slate-100">
-                          Nenhuma 1ª imagem anexada
+                          {dragOverSlot === 'detail1' ? 'Solte a 1ª imagem aqui!' : 'Arraste e solte a 1ª imagem aqui'}
                         </p>
                         <p className="text-[11px] text-slate-500 mt-0.5">
-                          Selecione um arquivo ou cole com Ctrl+V
+                          Selecione um arquivo, arraste ou cole com Ctrl+V
                         </p>
                       </div>
 
@@ -4704,7 +4922,40 @@ export default function MensagensPage() {
                 </div>
 
                 {/* CARD DA 2ª IMAGEM (OPCIONAL - ENVIADA JUNTO NO MESMO CTRL+V) */}
-                <div className="flex flex-col">
+                <div
+                  className="flex flex-col"
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    if (dragOverSlot !== 'detail2') setDragOverSlot('detail2');
+                  }}
+                  onDragEnter={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setDragOverSlot('detail2');
+                  }}
+                  onDragLeave={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    if (!e.currentTarget.contains(e.relatedTarget as Node)) {
+                      setDragOverSlot(null);
+                    }
+                  }}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setDragOverSlot(null);
+                    const file = extractDroppedImageFile(e);
+                    if (file) {
+                      handleUploadImage(file, 2);
+                    } else {
+                      const droppedUrl = e.dataTransfer?.getData('text/uri-list') || e.dataTransfer?.getData('text/plain');
+                      if (droppedUrl && /^https?:\/\//i.test(droppedUrl.trim())) {
+                        setDetailImage2(droppedUrl.trim());
+                      }
+                    }
+                  }}
+                >
                   <div className="flex items-center justify-between mb-2">
                     <label className="text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider flex items-center gap-1.5">
                       <ImageIcon className="w-4 h-4 text-amber-500" />
@@ -4719,7 +4970,11 @@ export default function MensagensPage() {
                   </div>
 
                   {detailImage2 ? (
-                    <div className="flex-1 flex flex-col items-center justify-between bg-amber-500/5 dark:bg-[#0f172a] border border-amber-200/80 dark:border-amber-500/30 rounded-2xl p-3.5 gap-3">
+                    <div className={`flex-1 flex flex-col items-center justify-between rounded-2xl p-3.5 gap-3 border transition-all ${
+                      dragOverSlot === 'detail2'
+                        ? 'bg-amber-50/80 dark:bg-amber-500/20 border-2 border-dashed border-amber-500 scale-[1.01]'
+                        : 'bg-amber-500/5 dark:bg-[#0f172a] border-amber-200/80 dark:border-amber-500/30'
+                    }`}>
                       <div className="relative group max-h-56 w-full flex items-center justify-center overflow-hidden rounded-xl bg-slate-100 dark:bg-slate-900">
                         <img
                           src={detailImage2}
@@ -4769,13 +5024,17 @@ export default function MensagensPage() {
                       </div>
                     </div>
                   ) : (
-                    <div className="flex-1 border-2 border-dashed border-slate-200 dark:border-slate-700 hover:border-amber-400 rounded-2xl p-5 text-center bg-slate-50/50 dark:bg-[#0f172a] hover:bg-amber-50/20 dark:hover:bg-amber-500/5 transition-all flex flex-col items-center justify-center gap-2.5">
+                    <div className={`flex-1 border-2 border-dashed rounded-2xl p-5 text-center transition-all flex flex-col items-center justify-center gap-2.5 ${
+                      dragOverSlot === 'detail2'
+                        ? 'border-amber-500 bg-amber-50/90 dark:bg-amber-500/20 scale-[1.01]'
+                        : 'border-slate-200 dark:border-slate-700 hover:border-amber-400 bg-slate-50/50 dark:bg-[#0f172a] hover:bg-amber-50/20 dark:hover:bg-amber-500/5'
+                    }`}>
                       <div className="w-10 h-10 rounded-2xl bg-amber-50 dark:bg-amber-500/10 text-amber-600 dark:text-amber-400 flex items-center justify-center border border-amber-100 dark:border-amber-500/30">
                         <Plus className="w-5 h-5 stroke-[2]" />
                       </div>
                       <div>
                         <p className="text-xs font-bold text-slate-800 dark:text-slate-100">
-                          Adicionar 2ª Imagem (Opcional)
+                          {dragOverSlot === 'detail2' ? 'Solte a 2ª imagem aqui!' : 'Arraste e solte a 2ª imagem (Opcional)'}
                         </p>
                         <p className="text-[11px] text-slate-500 mt-0.5">
                           Enviada junto com a 1ª Imagem + Texto em um único Ctrl+V
