@@ -9,6 +9,7 @@ import Link from 'next/link';
 import { SlaManagementModal } from '@/components/board/SlaManagementModal';
 import { SectorOverviewDashboard } from '@/components/board/SectorOverviewDashboard';
 import { BoardVisibilityModal, getBoardVisibilityBadgeMeta, type BoardVisibilityTarget } from '@/components/board/BoardVisibilityModal';
+import { AccountActionModal, type AccountActionType, type AccountActionTarget } from '@/components/admin/AccountActionModal';
 
 const AVAILABLE_MENU_TABS = [
   {
@@ -58,6 +59,21 @@ export default function AdminPage() {
   const [accountSearch, setAccountSearch] = useState('');
   const [accountFilter, setAccountFilter] = useState<'active' | 'deactivated' | 'all' | 'logs'>('active');
   const [togglingUserId, setTogglingUserId] = useState<string | null>(null);
+  const [accountActionModal, setAccountActionModal] = useState<{
+    action: AccountActionType;
+    user: AccountActionTarget;
+  } | null>(null);
+  const [adminToast, setAdminToast] = useState<{
+    type: 'success' | 'error';
+    message: string;
+  } | null>(null);
+
+  const showToast = (type: 'success' | 'error', message: string) => {
+    setAdminToast({ type, message });
+    setTimeout(() => {
+      setAdminToast((prev) => (prev?.message === message ? null : prev));
+    }, 4500);
+  };
 
   const [userRole, setUserRole] = useState<'admin' | 'leader' | 'user' | null>(null);
   const [leaderWorkspaceIds, setLeaderWorkspaceIds] = useState<string[]>([]);
@@ -217,10 +233,16 @@ export default function AdminPage() {
       queryClient.invalidateQueries({ queryKey: ['admin_managed_users'] });
       queryClient.invalidateQueries({ queryKey: ['admin_profiles'] });
       queryClient.invalidateQueries({ queryKey: ['all_profiles'] });
-      alert(data.is_deactivated ? 'Conta desativada com sucesso e registrada no histórico!' : 'Conta reativada com sucesso e registrada no histórico!');
+      setAccountActionModal(null);
+      showToast(
+        'success',
+        data.is_deactivated
+          ? 'Conta desativada com sucesso e registrada no Log!'
+          : 'Conta reativada com sucesso e registrada no Log!'
+      );
     },
     onError: (err: any) => {
-      alert('Erro ao alterar status da conta: ' + (err?.message || 'Erro desconhecido.'));
+      showToast('error', err?.message || 'Erro ao alterar status da conta.');
     },
     onSettled: () => {
       setTogglingUserId(null);
@@ -249,10 +271,11 @@ export default function AdminPage() {
       queryClient.invalidateQueries({ queryKey: ['admin_profiles'] });
       queryClient.invalidateQueries({ queryKey: ['all_profiles'] });
       queryClient.invalidateQueries({ queryKey: ['admin_workspace_members'] });
-      alert(`Conta "${data.deletedEmail}" removida definitivamente e registrada no histórico!`);
+      setAccountActionModal(null);
+      showToast('success', `Conta "${data.deletedEmail}" removida definitivamente e registrada no Log!`);
     },
     onError: (err: any) => {
-      alert('Erro ao remover conta: ' + (err?.message || 'Erro desconhecido.'));
+      showToast('error', err?.message || 'Erro ao remover conta.');
     },
     onSettled: () => {
       setTogglingUserId(null);
@@ -1336,11 +1359,12 @@ export default function AdminPage() {
                                           <button
                                             type="button"
                                             disabled={isBusy}
-                                            onClick={() => {
-                                              if (confirm(`Reativar a conta de "${p.email}"?\n\nO colaborador voltará a conseguir fazer login no CR Task.`)) {
-                                                toggleUserStatusMutation.mutate({ userId: p.id, deactivate: false });
-                                              }
-                                            }}
+                                            onClick={() =>
+                                              setAccountActionModal({
+                                                action: 'reactivate',
+                                                user: { id: p.id, email: p.email, avatar_url: p.avatar_url, role: p.role }
+                                              })
+                                            }
                                             className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-emerald-50 dark:bg-emerald-500/15 hover:bg-emerald-100 dark:hover:bg-emerald-500/25 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-500/30 text-xs font-bold transition-colors cursor-pointer disabled:opacity-50"
                                           >
                                             <RotateCcw className="w-3.5 h-3.5" />
@@ -1350,11 +1374,12 @@ export default function AdminPage() {
                                           <button
                                             type="button"
                                             disabled={isBusy}
-                                            onClick={() => {
-                                              const reason = prompt(`Desativar temporariamente a conta de "${p.email}"?\n\nInforme um motivo (opcional) para o registro no Log:`);
-                                              if (reason === null) return;
-                                              toggleUserStatusMutation.mutate({ userId: p.id, deactivate: true, reason });
-                                            }}
+                                            onClick={() =>
+                                              setAccountActionModal({
+                                                action: 'deactivate',
+                                                user: { id: p.id, email: p.email, avatar_url: p.avatar_url, role: p.role }
+                                              })
+                                            }
                                             className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-amber-50 dark:bg-amber-500/15 hover:bg-amber-100 dark:hover:bg-amber-500/25 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-500/30 text-xs font-bold transition-colors cursor-pointer disabled:opacity-50"
                                             title="Pausar acesso (pode reativar depois)"
                                           >
@@ -1366,11 +1391,12 @@ export default function AdminPage() {
                                         <button
                                           type="button"
                                           disabled={isBusy}
-                                          onClick={() => {
-                                            const reason = prompt(`ATENÇÃO: Remover definitivamente a conta de "${p.email}"?\n\nA conta será excluída do sistema e sumirá de todas as listas (ficando registrada apenas no Log).\n\nInforme o motivo (opcional) e clique OK para confirmar:`);
-                                            if (reason === null) return;
-                                            deleteUserMutation.mutate({ userId: p.id, reason });
-                                          }}
+                                          onClick={() =>
+                                            setAccountActionModal({
+                                              action: 'delete',
+                                              user: { id: p.id, email: p.email, avatar_url: p.avatar_url, role: p.role }
+                                            })
+                                          }
                                           className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-rose-50 dark:bg-rose-500/15 hover:bg-rose-100 dark:hover:bg-rose-500/25 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-500/30 text-xs font-bold transition-colors cursor-pointer disabled:opacity-50"
                                           title="Remover conta definitivamente do sistema"
                                         >
@@ -1440,6 +1466,50 @@ export default function AdminPage() {
         isOpen={!!visibilityModalBoard}
         onClose={() => setVisibilityModalBoard(null)}
       />
+
+      {/* Modal Integrado de Desativar / Reativar / Remover Conta */}
+      <AccountActionModal
+        isOpen={!!accountActionModal}
+        action={accountActionModal?.action || null}
+        user={accountActionModal?.user || null}
+        isLoading={toggleUserStatusMutation.isPending || deleteUserMutation.isPending}
+        onClose={() => setAccountActionModal(null)}
+        onConfirm={(reason) => {
+          if (!accountActionModal) return;
+          if (accountActionModal.action === 'delete') {
+            deleteUserMutation.mutate({ userId: accountActionModal.user.id, reason });
+          } else {
+            toggleUserStatusMutation.mutate({
+              userId: accountActionModal.user.id,
+              deactivate: accountActionModal.action === 'deactivate',
+              reason
+            });
+          }
+        }}
+      />
+
+      {/* Toast Integrado de Feedback */}
+      {adminToast && (
+        <div
+          className={`fixed bottom-5 right-5 z-[10001] max-w-sm px-4 py-3 rounded-2xl shadow-2xl border flex items-center gap-3 text-xs font-bold animate-in fade-in slide-in-from-bottom-3 duration-200 ${
+            adminToast.type === 'success'
+              ? 'bg-emerald-600 text-white border-emerald-500'
+              : 'bg-rose-600 text-white border-rose-500'
+          }`}
+        >
+          <span className="w-5 h-5 rounded-full bg-white/20 flex items-center justify-center shrink-0">
+            {adminToast.type === 'success' ? <Check className="w-3.5 h-3.5 stroke-[3]" /> : <X className="w-3.5 h-3.5 stroke-[3]" />}
+          </span>
+          <span className="flex-1 leading-snug">{adminToast.message}</span>
+          <button
+            type="button"
+            onClick={() => setAdminToast(null)}
+            className="p-1 rounded-lg hover:bg-white/15 transition-colors cursor-pointer shrink-0"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
     </div>
   );
 }
