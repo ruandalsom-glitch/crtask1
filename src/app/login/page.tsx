@@ -33,6 +33,12 @@ export default function LoginPage() {
 
   useEffect(() => {
     setMounted(true);
+    if (typeof window !== 'undefined') {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('deactivated') === '1') {
+        setError('Sua conta foi desativada pela administração. Entre em contato com seu líder.');
+      }
+    }
     const syncTheme = () => {
       try {
         const savedTheme = localStorage.getItem('theme');
@@ -83,7 +89,12 @@ export default function LoginPage() {
       });
 
       if (signInError) {
-        setError('Credenciais inválidas. Verifique seu e-mail e senha.');
+        const msg = (signInError.message || '').toLowerCase();
+        if (msg.includes('banned') || msg.includes('disabled') || msg.includes('deactivated')) {
+          setError('Esta conta foi desativada pela administração. Entre em contato com seu líder.');
+        } else {
+          setError('Credenciais inválidas. Verifique seu e-mail e senha.');
+        }
         setLoading(false);
       } else {
         window.location.href = '/'; // Redireciona para o painel principal

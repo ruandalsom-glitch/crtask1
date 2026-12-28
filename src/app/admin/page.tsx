@@ -4,7 +4,7 @@ import { useState, useEffect } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/lib/supabaseClient';
 import { renameBoard } from '@/lib/boardActions';
-import { ShieldAlert, ShieldCheck, BarChart3, Users, Building2, UserPlus, Trash2, Eye, Lock, Globe, UserCheck, Settings2, Check, LayoutGrid, Headset, LayoutDashboard, Pencil, X } from 'lucide-react';
+import { ShieldAlert, ShieldCheck, BarChart3, Users, Building2, UserPlus, Trash2, Eye, Lock, Globe, UserCheck, Settings2, Check, LayoutGrid, Headset, LayoutDashboard, Pencil, X, Search, UserX, RotateCcw } from 'lucide-react';
 import Link from 'next/link';
 import { SlaManagementModal } from '@/components/board/SlaManagementModal';
 import { SectorOverviewDashboard } from '@/components/board/SectorOverviewDashboard';
@@ -55,6 +55,9 @@ export default function AdminPage() {
   const [editingAdminBoardId, setEditingAdminBoardId] = useState<string | null>(null);
   const [editingAdminBoardName, setEditingAdminBoardName] = useState('');
   const [visibilityModalBoard, setVisibilityModalBoard] = useState<BoardVisibilityTarget | null>(null);
+  const [accountSearch, setAccountSearch] = useState('');
+  const [accountFilter, setAccountFilter] = useState<'all' | 'active' | 'deactivated'>('all');
+  const [togglingUserId, setTogglingUserId] = useState<string | null>(null);
 
   const [userRole, setUserRole] = useState<'admin' | 'leader' | 'user' | null>(null);
   const [leaderWorkspaceIds, setLeaderWorkspaceIds] = useState<string[]>([]);
@@ -175,6 +178,53 @@ export default function AdminPage() {
       return data || [];
     },
     enabled: hasAccess
+  });
+
+  // 2.2 Puxar Contas com Status Real do Supabase Auth (Ativa / Desativada + Último Acesso)
+  const { data: managedUsersData, isLoading: isLoadingManagedUsers } = useQuery({
+    queryKey: ['admin_managed_users'],
+    queryFn: async () => {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session?.access_token) return { currentUserId: null, users: [] };
+      const res = await fetch('/api/admin/users', {
+        headers: { Authorization: `Bearer ${session.access_token}` }
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json?.error || 'Erro ao carregar contas.');
+      return json;
+    },
+    enabled: hasAccess
+  });
+
+  const toggleUserStatusMutation = useMutation({
+    mutationFn: async ({ userId, deactivate }: { userId: string; deactivate: boolean }) => {
+      setTogglingUserId(userId);
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session?.access_token) throw new Error('Sessão expirada. Faça login novamente.');
+      const res = await fetch('/api/admin/users/status', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${session.access_token}`
+        },
+        body: JSON.stringify({ userId, deactivate })
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json?.error || 'Não foi possível alterar o status da conta.');
+      return json;
+    },
+    onSuccess: (data) => {
+      queryClient.invalidateQueries({ queryKey: ['admin_managed_users'] });
+      queryClient.invalidateQueries({ queryKey: ['admin_profiles'] });
+      queryClient.invalidateQueries({ queryKey: ['all_profiles'] });
+      alert(data.is_deactivated ? 'Conta desativada com sucesso! O acesso ao sistema foi bloqueado.' : 'Conta reativada com sucesso! O colaborador já pode fazer login novamente.');
+    },
+    onError: (err: any) => {
+      alert('Erro ao alterar status da conta: ' + (err?.message || 'Erro desconhecido.'));
+    },
+    onSettled: () => {
+      setTogglingUserId(null);
+    }
   });
 
   // 2.5 Puxar Membros dos Setores
@@ -978,50 +1028,250 @@ export default function AdminPage() {
             </div>
           )}
 
-          {/* Bloco 4: Controle de Funções e Permissões Globais (Apenas Admin) */}
-          {isAdmin && (
+          {/* Bloco 4: Controle de Contas (Desativar/Reativar) e Funções Globais */}
+          {hasAccess && (
             <div className="bg-white dark:bg-[#131929] p-6 rounded-2xl shadow-sm border border-slate-200 dark:border-white/[0.08] md:col-span-2">
-              <h2 className="text-lg font-bold text-slate-800 dark:text-white mb-1 flex items-center gap-2">
-                <Users className="w-5 h-5 text-indigo-600 dark:text-indigo-400" />
-                4. Controle de Funções e Permissões Globais
-              </h2>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mb-4">
-                Defina o papel de cada usuário no sistema (Administrador, Líder de Setor ou Usuário Padrão).
-              </p>
-              <div className="overflow-x-auto">
-                <table className="w-full text-left border-collapse">
-                  <thead>
-                    <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400 text-xs uppercase tracking-wider">
-                      <th className="pb-3 font-semibold">E-mail do Usuário</th>
-                      <th className="pb-3 font-semibold">Função Atribuída</th>
-                      <th className="pb-3 font-semibold text-right">Escopo de Acesso</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-sm">
-                    {profiles?.map((p: any) => (
-                      <tr key={p.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/60 transition-colors">
-                        <td className="py-3 text-slate-800 dark:text-slate-200 font-medium">{p.email}</td>
-                        <td className="py-3">
-                          <select 
-                            value={p.role || 'user'} 
-                            onChange={(e) => toggleRole.mutate({ userId: p.id, newRole: e.target.value })}
-                            className={`px-3 py-1.5 rounded-lg text-xs font-bold outline-none cursor-pointer border transition-colors ${p.role === 'admin' ? 'bg-blue-50 dark:bg-blue-950/70 border-blue-200 dark:border-blue-800 text-blue-700 dark:text-blue-300' : p.role === 'leader' ? 'bg-purple-50 dark:bg-purple-950/70 border-purple-200 dark:border-purple-800 text-purple-700 dark:text-purple-300' : 'bg-slate-100 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'}`}
-                          >
-                            <option value="user" className="bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200">Usuário Padrão</option>
-                            <option value="leader" className="bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200">Líder de Setor</option>
-                            <option value="admin" className="bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200">Administrador Global</option>
-                          </select>
-                        </td>
-                        <td className="py-3 text-right">
-                          {p.role === 'admin' && <span className="text-xs text-blue-600 dark:text-blue-400 font-bold bg-blue-50 dark:bg-blue-950/70 px-2.5 py-1 rounded-md border border-blue-200 dark:border-blue-800">Todos os Setores</span>}
-                          {p.role === 'leader' && <span className="text-xs text-purple-600 dark:text-purple-400 font-bold bg-purple-50 dark:bg-purple-950/70 px-2.5 py-1 rounded-md border border-purple-200 dark:border-purple-800">1 Setor Exclusivo + Gestão</span>}
-                          {(p.role === 'user' || !p.role) && <span className="text-xs text-slate-500 dark:text-slate-400 font-medium bg-slate-100 dark:bg-slate-800 px-2.5 py-1 rounded-md border border-slate-200 dark:border-slate-700">1 Setor Exclusivo</span>}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+              {(() => {
+                const allAccounts: any[] = managedUsersData?.users || (profiles || []).map((p: any) => ({
+                  ...p,
+                  is_deactivated: false,
+                  last_sign_in_at: null
+                }));
+                const currentAuthUserId = managedUsersData?.currentUserId || null;
+                const activeCount = allAccounts.filter(u => !u.is_deactivated).length;
+                const deactivatedCount = allAccounts.filter(u => u.is_deactivated).length;
+                const q = accountSearch.trim().toLowerCase();
+                const filteredAccounts = allAccounts.filter((u) => {
+                  if (accountFilter === 'active' && u.is_deactivated) return false;
+                  if (accountFilter === 'deactivated' && !u.is_deactivated) return false;
+                  if (q && !(u.email || '').toLowerCase().includes(q)) return false;
+                  return true;
+                });
+
+                return (
+                  <>
+                    <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 mb-2">
+                      <div>
+                        <h2 className="text-lg font-bold text-slate-800 dark:text-white flex items-center gap-2">
+                          <Users className="w-5 h-5 text-indigo-600 dark:text-indigo-400" />
+                          <span>{isAdmin ? '4. Controle de Contas, Funções e Permissões' : 'Gestão de Contas de Colaboradores'}</span>
+                        </h2>
+                        <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                          {isAdmin
+                            ? 'Desative ou reative o acesso de colaboradores (preservando todo o histórico de tarefas) e gerencie funções globais.'
+                            : 'Desative ou reative o acesso de colaboradores do seu setor sem perder o histórico de tarefas e quadros.'}
+                        </p>
+                      </div>
+
+                      <div className="flex items-center gap-1.5 bg-slate-100 dark:bg-slate-800/80 p-1 rounded-xl border border-slate-200 dark:border-slate-700 self-start md:self-auto">
+                        <button
+                          type="button"
+                          onClick={() => setAccountFilter('all')}
+                          className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+                            accountFilter === 'all'
+                              ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
+                              : 'text-slate-500 hover:text-slate-800 dark:hover:text-white'
+                          }`}
+                        >
+                          Todos ({allAccounts.length})
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setAccountFilter('active')}
+                          className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+                            accountFilter === 'active'
+                              ? 'bg-emerald-600 text-white shadow-xs'
+                              : 'text-slate-500 hover:text-slate-800 dark:hover:text-white'
+                          }`}
+                        >
+                          Ativos ({activeCount})
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setAccountFilter('deactivated')}
+                          className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+                            accountFilter === 'deactivated'
+                              ? 'bg-rose-600 text-white shadow-xs'
+                              : 'text-slate-500 hover:text-slate-800 dark:hover:text-white'
+                          }`}
+                        >
+                          Desativados ({deactivatedCount})
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="relative mb-4 max-w-md">
+                      <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                      <input
+                        type="text"
+                        value={accountSearch}
+                        onChange={(e) => setAccountSearch(e.target.value)}
+                        placeholder="Buscar colaborador por e-mail..."
+                        className="w-full pl-9 pr-3 py-2 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0f172a] text-slate-800 dark:text-white outline-none focus:border-blue-500"
+                      />
+                    </div>
+
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left border-collapse">
+                        <thead>
+                          <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400 text-xs uppercase tracking-wider">
+                            <th className="pb-3 font-semibold">Colaborador</th>
+                            <th className="pb-3 font-semibold">Status</th>
+                            {isAdmin && <th className="pb-3 font-semibold">Função Atribuída</th>}
+                            <th className="pb-3 font-semibold">Último Acesso</th>
+                            <th className="pb-3 font-semibold text-right">Ação na Conta</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-sm">
+                          {isLoadingManagedUsers ? (
+                            <tr>
+                              <td colSpan={isAdmin ? 5 : 4} className="py-8 text-center text-xs text-slate-400">
+                                Carregando contas de colaboradores...
+                              </td>
+                            </tr>
+                          ) : filteredAccounts.length === 0 ? (
+                            <tr>
+                              <td colSpan={isAdmin ? 5 : 4} className="py-8 text-center text-xs text-slate-400 italic">
+                                Nenhum colaborador encontrado com este filtro.
+                              </td>
+                            </tr>
+                          ) : (
+                            filteredAccounts.map((p: any) => {
+                              const isSelf = currentAuthUserId && p.id === currentAuthUserId;
+                              const isDeactivated = Boolean(p.is_deactivated);
+                              const canToggleThisUser =
+                                !isSelf &&
+                                (isAdmin || (p.role !== 'admin' && p.role !== 'leader'));
+                              const isBusy = togglingUserId === p.id && toggleUserStatusMutation.isPending;
+
+                              return (
+                                <tr
+                                  key={p.id}
+                                  className={`transition-colors ${
+                                    isDeactivated
+                                      ? 'bg-rose-50/40 dark:bg-rose-950/20 hover:bg-rose-50/70 dark:hover:bg-rose-950/30'
+                                      : 'hover:bg-slate-50 dark:hover:bg-slate-800/60'
+                                  }`}
+                                >
+                                  <td className="py-3 pr-3">
+                                    <div className="flex items-center gap-2.5 min-w-0">
+                                      {p.avatar_url ? (
+                                        <img
+                                          src={p.avatar_url}
+                                          alt={p.email}
+                                          className={`w-7 h-7 rounded-full object-cover shrink-0 ${isDeactivated ? 'grayscale opacity-60' : ''}`}
+                                        />
+                                      ) : (
+                                        <div className={`w-7 h-7 rounded-full flex items-center justify-center text-[11px] font-bold uppercase shrink-0 ${
+                                          isDeactivated
+                                            ? 'bg-rose-100 dark:bg-rose-900/50 text-rose-600 dark:text-rose-300'
+                                            : 'bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200'
+                                        }`}>
+                                          {(p.email || 'U').slice(0, 2)}
+                                        </div>
+                                      )}
+                                      <div className="min-w-0">
+                                        <span className={`font-medium block truncate ${
+                                          isDeactivated ? 'line-through text-slate-400 dark:text-slate-500' : 'text-slate-800 dark:text-slate-200'
+                                        }`}>
+                                          {p.email}
+                                        </span>
+                                        {isSelf && (
+                                          <span className="text-[10px] font-bold text-blue-600 dark:text-indigo-400">
+                                            (Sua conta)
+                                          </span>
+                                        )}
+                                      </div>
+                                    </div>
+                                  </td>
+
+                                  <td className="py-3 pr-3">
+                                    {isDeactivated ? (
+                                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-rose-100 dark:bg-rose-500/20 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-500/30">
+                                        <span className="w-1.5 h-1.5 rounded-full bg-rose-500" />
+                                        Desativada
+                                      </span>
+                                    ) : (
+                                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-500/30">
+                                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                                        Ativa
+                                      </span>
+                                    )}
+                                  </td>
+
+                                  {isAdmin && (
+                                    <td className="py-3 pr-3">
+                                      <select
+                                        value={p.role || 'user'}
+                                        onChange={(e) => toggleRole.mutate({ userId: p.id, newRole: e.target.value })}
+                                        className={`px-3 py-1.5 rounded-lg text-xs font-bold outline-none cursor-pointer border transition-colors ${p.role === 'admin' ? 'bg-blue-50 dark:bg-blue-950/70 border-blue-200 dark:border-blue-800 text-blue-700 dark:text-blue-300' : p.role === 'leader' ? 'bg-purple-50 dark:bg-purple-950/70 border-purple-200 dark:border-purple-800 text-purple-700 dark:text-purple-300' : 'bg-slate-100 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'}`}
+                                      >
+                                        <option value="user" className="bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200">Usuário Padrão</option>
+                                        <option value="leader" className="bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200">Líder de Setor</option>
+                                        <option value="admin" className="bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200">Administrador Global</option>
+                                      </select>
+                                    </td>
+                                  )}
+
+                                  <td className="py-3 pr-3 text-xs text-slate-500 dark:text-slate-400 whitespace-nowrap">
+                                    {p.last_sign_in_at
+                                      ? new Date(p.last_sign_in_at).toLocaleString('pt-BR', {
+                                          day: '2-digit',
+                                          month: '2-digit',
+                                          year: 'numeric',
+                                          hour: '2-digit',
+                                          minute: '2-digit'
+                                        })
+                                      : 'Nunca acessou'}
+                                  </td>
+
+                                  <td className="py-3 text-right">
+                                    {canToggleThisUser ? (
+                                      isDeactivated ? (
+                                        <button
+                                          type="button"
+                                          disabled={isBusy}
+                                          onClick={() => {
+                                            if (confirm(`Reativar a conta de "${p.email}"?\n\nO colaborador voltará a conseguir fazer login no CR Task.`)) {
+                                              toggleUserStatusMutation.mutate({ userId: p.id, deactivate: false });
+                                            }
+                                          }}
+                                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-50 dark:bg-emerald-500/15 hover:bg-emerald-100 dark:hover:bg-emerald-500/25 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-500/30 text-xs font-bold transition-colors cursor-pointer disabled:opacity-50"
+                                        >
+                                          <RotateCcw className="w-3.5 h-3.5" />
+                                          <span>{isBusy ? 'Reativando...' : 'Reativar conta'}</span>
+                                        </button>
+                                      ) : (
+                                        <button
+                                          type="button"
+                                          disabled={isBusy}
+                                          onClick={() => {
+                                            if (confirm(`Desativar a conta de "${p.email}"?\n\nO colaborador perderá o acesso ao CR Task e deixará de receber e-mails. Todo o histórico de tarefas e quadros será preservado e você poderá reativar quando quiser.`)) {
+                                              toggleUserStatusMutation.mutate({ userId: p.id, deactivate: true });
+                                            }
+                                          }}
+                                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-rose-50 dark:bg-rose-500/15 hover:bg-rose-100 dark:hover:bg-rose-500/25 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-500/30 text-xs font-bold transition-colors cursor-pointer disabled:opacity-50"
+                                        >
+                                          <UserX className="w-3.5 h-3.5" />
+                                          <span>{isBusy ? 'Desativando...' : 'Desativar conta'}</span>
+                                        </button>
+                                      )
+                                    ) : (
+                                      <span className="text-[11px] text-slate-400 italic">
+                                        {isSelf ? 'Conta atual' : 'Protegido'}
+                                      </span>
+                                    )}
+                                  </td>
+                                </tr>
+                              );
+                            })
+                          )}
+                        </tbody>
+                      </table>
+                    </div>
+                  </>
+                );
+              })()}
             </div>
           )}
 

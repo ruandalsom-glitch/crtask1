@@ -53,6 +53,31 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
     window.location.href = '/login';
   }, []);
 
+  // Verifica se a conta foi desativada enquanto o usuário estava logado
+  useEffect(() => {
+    if (pathname === '/login' || pathname === '/reset-password') return;
+
+    let cancelled = false;
+    const verifyAccountActive = async () => {
+      try {
+        const { error } = await supabase.auth.getUser();
+        if (cancelled || !error) return;
+        const msg = (error.message || '').toLowerCase();
+        if (msg.includes('banned') || msg.includes('user_banned') || msg.includes('not found')) {
+          localStorage.clear();
+          sessionStorage.clear();
+          await supabase.auth.signOut();
+          window.location.href = '/login?deactivated=1';
+        }
+      } catch {}
+    };
+
+    verifyAccountActive();
+    return () => {
+      cancelled = true;
+    };
+  }, [pathname]);
+
   useEffect(() => {
     if (pathname === '/login') return;
 
