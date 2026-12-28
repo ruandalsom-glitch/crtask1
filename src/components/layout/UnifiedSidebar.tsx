@@ -44,11 +44,11 @@ import { BoardVisibilityModal, type BoardVisibilityTarget } from '@/components/b
 import { useDesktopAppStatus } from '@/lib/useIsDesktopApp';
 import { NotificationBell } from './NotificationBell';
 import {
-  SantaHatBadge,
-  isChristmasThemeEnabled,
-  setChristmasThemeEnabled,
-  CHRISTMAS_THEME_EVENT
-} from './ChristmasOverlay';
+  NewYearSparkleBadge,
+  isNewYearThemeEnabled,
+  setNewYearThemeEnabled,
+  NEWYEAR_THEME_EVENT
+} from './NewYearOverlay';
 
 interface UnifiedSidebarProps {
   isCollapsed: boolean;
@@ -76,7 +76,7 @@ export function UnifiedSidebar({ isCollapsed, onToggleCollapse }: UnifiedSidebar
   const [isUserMenuOpen, setIsUserMenuOpen] = useState(false);
   const [dropdownPos, setDropdownPos] = useState<{ bottom: number; left: number } | null>(null);
   const [isDarkMode, setIsDarkMode] = useState(false);
-  const [isChristmasMode, setIsChristmasMode] = useState(true);
+  const [isNewYearMode, setIsNewYearMode] = useState(true);
   const [isUploadingAvatar, setIsUploadingAvatar] = useState(false);
   const [currentTab, setCurrentTab] = useState<string>('tabela');
   const [editingBoardId, setEditingBoardId] = useState<string | null>(null);
@@ -250,20 +250,20 @@ export function UnifiedSidebar({ isCollapsed, onToggleCollapse }: UnifiedSidebar
   }, []);
 
   useEffect(() => {
-    const syncChristmas = () => setIsChristmasMode(isChristmasThemeEnabled());
-    syncChristmas();
-    window.addEventListener(CHRISTMAS_THEME_EVENT, syncChristmas);
-    window.addEventListener('storage', syncChristmas);
+    const syncNewYear = () => setIsNewYearMode(isNewYearThemeEnabled());
+    syncNewYear();
+    window.addEventListener(NEWYEAR_THEME_EVENT, syncNewYear);
+    window.addEventListener('storage', syncNewYear);
     return () => {
-      window.removeEventListener(CHRISTMAS_THEME_EVENT, syncChristmas);
-      window.removeEventListener('storage', syncChristmas);
+      window.removeEventListener(NEWYEAR_THEME_EVENT, syncNewYear);
+      window.removeEventListener('storage', syncNewYear);
     };
   }, []);
 
-  const toggleChristmasTheme = () => {
-    const next = !isChristmasMode;
-    setIsChristmasMode(next);
-    setChristmasThemeEnabled(next);
+  const toggleNewYearTheme = () => {
+    const next = !isNewYearMode;
+    setIsNewYearMode(next);
+    setNewYearThemeEnabled(next);
   };
 
   const toggleTheme = () => {
@@ -450,22 +450,22 @@ export function UnifiedSidebar({ isCollapsed, onToggleCollapse }: UnifiedSidebar
             <Link href="/" className="flex items-center gap-2.5 overflow-visible group">
               {/* Box da Logo com fundo escuro elegante para o logo branco ficar 100% visível em ambos os temas */}
               <div className={`relative w-9 h-9 rounded-xl bg-[#0a0f1d] border p-1.5 shadow-sm flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform ${
-                isChristmasMode ? 'border-red-500/60 ring-1 ring-amber-400/30' : 'border-slate-700/60'
+                isNewYearMode ? 'border-amber-400/70 ring-1 ring-amber-300/40' : 'border-slate-700/60'
               }`}>
-                {isChristmasMode && (
-                  <SantaHatBadge className="w-6 h-6 absolute -top-3 -right-2 rotate-12 z-10" />
+                {isNewYearMode && (
+                  <NewYearSparkleBadge className="w-5 h-5 absolute -top-2.5 -right-2 z-10" />
                 )}
                 <img src="/logo.png" alt="CR Task" className="w-full h-full object-contain" />
               </div>
               <div className="flex flex-col min-w-0">
                 <span className="font-extrabold text-[15px] tracking-tight text-slate-900 dark:text-white leading-tight flex items-center gap-1.5">
                   CR Task
-                  {isChristmasMode && <span className="text-xs leading-none" title="Feliz Natal!">🎄</span>}
+                  {isNewYearMode && <span className="text-xs leading-none" title="Feliz Ano Novo!">✨</span>}
                 </span>
                 <span className={`text-[10px] font-medium tracking-wide truncate ${
-                  isChristmasMode ? 'text-red-600 dark:text-red-400 font-semibold' : 'text-slate-500 dark:text-slate-400'
+                  isNewYearMode ? 'text-amber-600 dark:text-amber-400 font-semibold' : 'text-slate-500 dark:text-slate-400'
                 }`}>
-                  {isChristmasMode ? 'Edição Especial de Natal' : 'Workspace Operacional'}
+                  {isNewYearMode ? 'Feliz Ano Novo!' : 'Workspace Operacional'}
                 </span>
               </div>
             </Link>
@@ -1197,33 +1197,33 @@ export function UnifiedSidebar({ isCollapsed, onToggleCollapse }: UnifiedSidebar
               </span>
             </button>
 
-            {/* 5.1 Alternador de Tema de Natal */}
+            {/* 5.1 Alternador de Tema de Ano Novo */}
             <button
               type="button"
-              onClick={toggleChristmasTheme}
+              onClick={toggleNewYearTheme}
               className="flex items-center justify-between w-full px-2.5 py-2 hover:bg-slate-100 dark:hover:bg-white/[0.06] rounded-xl text-xs font-semibold text-slate-700 dark:text-slate-200 transition-colors cursor-pointer"
             >
               <div className="flex items-center gap-2.5">
                 <div className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 text-sm ${
-                  isChristmasMode
-                    ? 'bg-red-50 dark:bg-red-500/15'
+                  isNewYearMode
+                    ? 'bg-amber-50 dark:bg-amber-500/15'
                     : 'bg-slate-100 dark:bg-slate-800 grayscale opacity-60'
                 }`}>
-                  🎄
+                  🥂
                 </div>
                 <div className="flex flex-col text-left">
-                  <span>Tema de Natal</span>
+                  <span>Tema de Ano Novo</span>
                   <span className="text-[10px] font-normal text-slate-400">
-                    {isChristmasMode ? 'Neve e pisca-pisca ativos' : 'Decoração pausada'}
+                    {isNewYearMode ? 'Confetes e brilhos ativos' : 'Decoração pausada'}
                   </span>
                 </div>
               </div>
               <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
-                isChristmasMode
-                  ? 'bg-red-50 dark:bg-red-950 text-red-700 dark:text-red-300 border-red-200 dark:border-red-800'
+                isNewYearMode
+                  ? 'bg-amber-50 dark:bg-amber-950 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-800'
                   : 'bg-slate-100 dark:bg-slate-800 text-slate-500 border-slate-200 dark:border-slate-700'
               }`}>
-                {isChristmasMode ? 'Ativo' : 'Inativo'}
+                {isNewYearMode ? 'Ativo' : 'Inativo'}
               </span>
             </button>
 
