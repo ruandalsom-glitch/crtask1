@@ -43,10 +43,17 @@ export async function GET(req: Request) {
       );
     }
 
-    const [authUsersRes, profilesRes, membersRes] = await Promise.all([
+    const [authUsersRes, profilesRes, membersRes, logsRes] = await Promise.all([
       adminClient.auth.admin.listUsers({ page: 1, perPage: 1000 }),
       adminClient.from('profiles').select('id, email, role, avatar_url, receive_emails').order('email'),
-      adminClient.from('workspace_members').select('user_id, workspace_id')
+      adminClient.from('workspace_members').select('user_id, workspace_id'),
+      adminClient
+        .from('activity_logs')
+        .select('id, user_email, action, created_at')
+        .is('task_id', null)
+        .like('action', '[CONTA:%')
+        .order('created_at', { ascending: false })
+        .limit(100)
     ]);
 
     if (authUsersRes.error) {
@@ -97,11 +104,25 @@ export async function GET(req: Request) {
         };
       });
 
+    const logs = (logsRes.data || []).map((row: any) => {
+      const raw = String(row.action || '');
+      const match = raw.match(/^\[CONTA:([A-Z]+)\]\s*([^|]+?)(?:\s*\|\s*(.*))?$/);
+      return {
+        id: row.id,
+        actor_email: row.user_email || 'Sistema',
+        action_type: match?.[1] || 'ALTERADA',
+        target_email: match?.[2]?.trim() || raw,
+        reason: match?.[3]?.trim() || '',
+        created_at: row.created_at
+      };
+    });
+
     return NextResponse.json({
       success: true,
       currentUserId: user.id,
       callerRole,
-      users
+      users,
+      logs
     });
   } catch (err: any) {
     return NextResponse.json(

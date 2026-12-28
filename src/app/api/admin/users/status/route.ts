@@ -30,6 +30,7 @@ export async function POST(req: Request) {
     const body = await req.json();
     const targetUserId = typeof body?.userId === 'string' ? body.userId.trim() : '';
     const deactivate = Boolean(body?.deactivate);
+    const reason = typeof body?.reason === 'string' ? body.reason.trim().slice(0, 240) : '';
 
     if (!targetUserId) {
       return NextResponse.json({ error: 'ID do colaborador não informado.' }, { status: 400 });
@@ -107,6 +108,22 @@ export async function POST(req: Request) {
 
     const bannedUntil = updatedAuth?.user?.banned_until || null;
     const isDeactivated = Boolean(bannedUntil && new Date(bannedUntil).getTime() > Date.now());
+
+    // Registra log de auditoria em activity_logs
+    const targetEmail = targetProfile?.email || updatedAuth?.user?.email || targetUserId;
+    const actorEmail = callerProfile?.email || user.email || 'admin';
+    const actionTag = isDeactivated ? 'DESATIVADA' : 'REATIVADA';
+    const actionText = reason
+      ? `[CONTA:${actionTag}] ${targetEmail} | ${reason}`
+      : `[CONTA:${actionTag}] ${targetEmail}`;
+
+    await adminClient.from('activity_logs').insert([
+      {
+        task_id: null,
+        user_email: actorEmail,
+        action: actionText
+      }
+    ]);
 
     return NextResponse.json({
       success: true,
